@@ -181,9 +181,19 @@ class Engines:
 
 
 def make_engines(settings: Settings) -> Engines:
+    timeout = settings.db_connect_timeout_seconds
+
+    def build(url: str) -> Engine:
+        return create_engine(
+            url,
+            pool_pre_ping=True,
+            pool_timeout=timeout,
+            connect_args={"connect_timeout": timeout},
+        )
+
     return Engines(
-        read=create_engine(settings.database_url_read.get_secret_value(), pool_pre_ping=True),
-        write=create_engine(settings.database_url_write.get_secret_value(), pool_pre_ping=True),
+        read=build(settings.database_url_read.get_secret_value()),
+        write=build(settings.database_url_write.get_secret_value()),
     )
 
 

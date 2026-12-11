@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     bootstrap_api_key: SecretStr | None = None
     bootstrap_api_key_name: str = "support-agent"
     db_wait_timeout_seconds: int = Field(default=60, gt=0)
+    # Bounds connecting and waiting for a pooled connection, so /health answers 503 quickly.
+    db_connect_timeout_seconds: int = Field(default=5, gt=0)
 
     @field_validator("stdio_scopes", mode="before")
     @classmethod

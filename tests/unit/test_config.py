@@ -22,6 +22,7 @@ def minimal_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("minimal_env")
 def test_settings_defaults_from_minimal_env() -> None:
     settings = load_settings()
+    assert settings.db_connect_timeout_seconds == 5
     assert settings.return_window_days == 30
     assert settings.confirm_token_ttl_seconds == 300
     assert settings.stdio_scopes == frozenset({Scope.READ, Scope.WRITE})

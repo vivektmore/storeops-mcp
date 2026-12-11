@@ -3,6 +3,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import httpx2
@@ -37,7 +38,9 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _serve(app: object, port: int) -> Iterator[LiveServer]:
+@contextmanager
+def _serve(app: object) -> Iterator[LiveServer]:
+    port = _free_port()
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None)  # type: ignore[arg-type]
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
@@ -46,14 +49,18 @@ def _serve(app: object, port: int) -> Iterator[LiveServer]:
     while not server.started:
         assert time.monotonic() < deadline, "server did not start"
         time.sleep(0.05)
-    yield LiveServer(f"http://127.0.0.1:{port}")
-    server.should_exit = True
-    thread.join(timeout=10)
+    try:
+        yield LiveServer(f"http://127.0.0.1:{port}")
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        assert not thread.is_alive()
 
 
 @pytest.fixture(scope="module")
 def live(settings: Settings, engines: Engines) -> Iterator[LiveServer]:
-    yield from _serve(build_app(settings, engines), _free_port())
+    with _serve(build_app(settings, engines)) as server:
+        yield server
 
 
 @pytest.fixture
@@ -80,21 +87,31 @@ def test_health_ok_without_auth(live: LiveServer) -> None:
 
 
 def test_health_503_when_db_down(settings: Settings) -> None:
-    dead = SecretStr("postgresql+psycopg://u:p@127.0.0.1:1/x?connect_timeout=1")
-    broken = settings.model_copy(update={"database_url_read": dead, "database_url_write": dead})
+    # A non-routable address makes connecting hang, so this proves the configured timeout works.
+    dead = SecretStr("postgresql+psycopg://u:p@10.255.255.1:5432/x")
+    broken = settings.model_copy(
+        update={
+            "database_url_read": dead,
+            "database_url_write": dead,
+            "db_connect_timeout_seconds": 1,
+        }
+    )
     broken_engines = make_engines(broken)
-    app = build_app(broken, broken_engines)
     try:
-        gen = _serve(app, _free_port())
-        server = next(gen)
-        response = httpx2.get(f"{server.base_url}/health")
+        with _serve(build_app(broken, broken_engines)) as server:
+            started = time.monotonic()
+            response = httpx2.get(f"{server.base_url}/health", timeout=10)
+            assert time.monotonic() - started < 5
         assert response.status_code == 503
         assert response.json() == {"status": "unavailable"}
-        assert "127.0.0.1:1" not in response.text
-        next(gen, None)
+        assert "10.255.255.1" not in response.text
     finally:
         broken_engines.read.dispose()
         broken_engines.write.dispose()
+
+
+def test_unknown_path_without_key_returns_401(live: LiveServer) -> None:
+    assert httpx2.get(f"{live.base_url}/not-a-route").status_code == 401
 
 
 @pytest.mark.parametrize(
@@ -115,23 +132,19 @@ def test_malformed_auth_headers_return_401(
 
 def test_rate_limit_returns_429(settings: Settings, engines: Engines, keys: dict[str, str]) -> None:
     limited = settings.model_copy(update={"rate_limit_per_minute": 2})
-    gen = _serve(build_app(limited, engines), _free_port())
-    server = next(gen)
-    try:
+    with _serve(build_app(limited, engines)) as server:
         headers = {"Authorization": f"Bearer {keys['reader']}"}
         statuses = [
             httpx2.post(server.mcp_url, headers=headers, json={}).status_code for _ in range(3)
         ]
         assert statuses[2] == 429
-        assert statuses[:2] != [429, 429]
+        assert 429 not in statuses[:2]
         last = httpx2.post(server.mcp_url, headers=headers, json={})
         assert last.json() == {"error": "rate limit exceeded"}
         assert 1 <= int(last.headers["retry-after"]) <= 60
         # Another actor is unaffected.
         other = {"Authorization": f"Bearer {keys['writer']}"}
         assert httpx2.post(server.mcp_url, headers=other, json={}).status_code != 429
-    finally:
-        next(gen, None)
 
 
 def _client(live: LiveServer, key: str) -> Client:

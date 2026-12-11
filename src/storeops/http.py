@@ -21,7 +21,7 @@ from storeops.server import build_server
 logger = logging.getLogger("storeops.http")
 
 WINDOW_SECONDS = 60.0
-MCP_PATH = "/mcp"
+HEALTH_PATH = "/health"
 
 Scope = MutableMapping[str, Any]
 Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
@@ -53,7 +53,10 @@ class RateLimiter:
 
 
 class ApiKeyMiddleware:
-    """Pure ASGI (not BaseHTTPMiddleware) so streamed MCP responses are not buffered."""
+    """Pure ASGI (not BaseHTTPMiddleware) so streamed MCP responses are not buffered.
+
+    Everything except /health needs a key, so a route added later is protected by default.
+    """
 
     def __init__(self, app: ASGIApp, engines: Engines, limiter: RateLimiter) -> None:
         self.app = app
@@ -61,7 +64,7 @@ class ApiKeyMiddleware:
         self.limiter = limiter
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"].rstrip("/") != MCP_PATH:
+        if scope["type"] != "http" or scope["path"] == HEALTH_PATH:
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
@@ -119,7 +122,7 @@ def _health(engines: Engines) -> Callable[[Request], Awaitable[Response]]:
 def build_app(settings: Settings, engines: Engines) -> Starlette:
     """The MCP endpoint at /mcp behind API-key auth, and GET /health without auth."""
     app = build_server(settings, engines).streamable_http_app(host=settings.host)
-    app.add_route("/health", _health(engines))
+    app.add_route(HEALTH_PATH, _health(engines), methods=["GET"])
     app.add_middleware(
         ApiKeyMiddleware, engines=engines, limiter=RateLimiter(settings.rate_limit_per_minute)
     )
