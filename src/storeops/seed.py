@@ -150,7 +150,7 @@ def seed(session: Session, now: datetime, rng_seed: int = 42) -> None:
     session.flush()
     customers = _make_customers(session, fake, rng, now)
 
-    # Fixed orders that docs and demos refer to; they belong to the first four customers.
+    # Fixed orders that the docs refer to; they belong to the first four customers.
     kettle, knife = products["AP-001"], products["KT-001"]
     references = [
         ("SHK-1042", OrderStatus.DELIVERED, [(kettle, 1)], 5),

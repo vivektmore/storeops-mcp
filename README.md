@@ -1,10 +1,165 @@
 # Store Ops MCP
 
-**Let AI assistants look up customers, track orders, process returns and update stock, safely.**
+**Let AI assistants look up customers, track orders, process returns and cancel orders for an online store, safely.**
 
-An MCP (Model Context Protocol) server that connects Claude, ChatGPT or Copilot to an online store's database, with per-tool permissions, rate limiting, input validation and an audit log.
+[![CI](https://github.com/vivektmore/storeops-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/vivektmore/storeops-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
 
-> *Swanvik Home & Kitchen* is a fictional store used as the reference business; all data is synthetic.
+An MCP (Model Context Protocol) server that connects Claude, or any MCP client, to a store's database. Reads and writes are separate scopes, destructive actions need a preview and a confirmation, and every tool call is audited.
 
-## Planned stack
-Python · MCP SDK · PostgreSQL · Docker Compose · pytest + Testcontainers · Azure Container Apps · Terraform · GitHub Actions
+> Swanvik Home & Kitchen is a fictional store used as the reference business; all data is synthetic.
+
+## What it does
+
+- **Eight tools for support work:** find and read customers, read orders with tracking and return eligibility, check stock, add order notes, and return or cancel an order.
+- **Scoped access:** four read tools and four write tools. Each API key carries `read`, `write` or both; a read-only key that calls a write tool is refused and the attempt is audited.
+- **Safe destructive actions:** `create_return` and `cancel_order` only return a preview and a single-use confirmation token. Nothing changes until the human agrees and `confirm_action` runs. Retries never double-apply.
+- **Store rules enforced in code:** a return window (30 days from delivery), quantities already returned, per-reason restocking, and cancellation only while an order is still `placed`.
+- **Audit trail:** every tool call that reaches the server's tool layer is written to an append-only `audit_log` (allowed, previewed, denied or failed) with the actor, tool and masked arguments.
+
+Example ticket: *"Order SHK-1042 arrived with a cracked kettle, I want my money back."* The assistant finds the order, checks it is returnable, shows the refund preview, and applies it only after the agent confirms.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client["MCP client<br/>(Claude Code, Claude Desktop, ...)"]
+    client -->|stdio| edge
+    client -->|"HTTP /mcp"| http["HTTP layer<br/>API key check, rate limit"]
+    http --> edge["Tool edge<br/>scope check, one transaction, audit"]
+    edge --> mods["Business modules<br/>customers, orders, returns, notes, confirm"]
+    mods --> policy["Policy<br/>pure rules"]
+    mods --> db[("Postgres<br/>read and write roles")]
+    edge --> db
+```
+
+stdio has one local user, so identity and scopes come from configuration. HTTP requests must carry a bearer API key that maps to a name and scopes. The tool edge is the only place that checks scope, opens the transaction and writes the audit row; business functions take a session and never commit.
+
+## Tools
+
+| Scope | Tool | What it does |
+|---|---|---|
+| read | `find_customer` | Search by email, name or order number (masked emails, paginated, at most 10 rows) |
+| read | `get_customer` | Profile and the five most recent orders |
+| read | `get_order` | Items, status, dates, tracking, notes, past returns, and whether each item is returnable |
+| read | `check_stock` | Product price and stock by SKU or text query |
+| write | `add_order_note` | Add a note; the same `idempotency_key` returns the same note |
+| write | `create_return` | Preview a return: refund, items, restock yes or no, confirmation token |
+| write | `cancel_order` | Preview a cancellation of a `placed` order |
+| write | `confirm_action` | Execute a previewed return or cancellation |
+
+## Quick start
+
+```bash
+cp .env.example .env
+docker compose up --build
+curl http://localhost:8000/health
+```
+
+The stack is Postgres, a one-shot migrate and seed step, and the HTTP server on port 8000. The seed is fictional store data, and `SHK-1042` is the kettle order delivered five days ago.
+
+**Claude Code over HTTP** (the key is the local default from `.env.example`):
+
+```bash
+claude mcp add --transport http storeops http://localhost:8000/mcp --header "Authorization: Bearer sok_local_development_key_not_secret"
+```
+
+**Claude Desktop over stdio** runs the server in a throwaway container against the same Postgres. Start the stack once first so the database is seeded, then add this to `claude_desktop_config.json` (use the absolute path to `compose.yaml`):
+
+```json
+{
+  "mcpServers": {
+    "storeops": {
+      "command": "docker",
+      "args": ["compose", "-f", "C:/path/to/storeops-mcp/compose.yaml",
+               "run", "--rm", "-i", "-T", "app", "storeops", "serve", "--transport", "stdio"]
+    }
+  }
+}
+```
+
+The container reads `.env`. `STDIO_ACTOR` and `STDIO_SCOPES` (default `read,write`) set who the audit log names and what the session may do; set `STDIO_SCOPES=read` for a read-only session. Create further HTTP keys with `docker compose run --rm migrate storeops create-key --name reviewer --scopes read` (the key is printed once).
+
+## What breaks and how it's handled
+
+| Failure | What happens |
+|---|---|
+| The client retries `confirm_action` after a timeout | The consumed token returns the stored result for the same actor; nothing is applied twice |
+| Confirmation token expired (default 5 minutes), unknown, or used by another actor | Clear error, no change; the agent runs the preview again |
+| A read-only key calls a write tool | Refused with a permission error; the attempt is audited as `denied` |
+| Return requested outside the 30-day window, for more than was bought, or on an undelivered order | Rejected at preview with the rule that failed |
+| Stock or order status changed between preview and confirm | Rules are re-checked inside the confirm transaction; the action is refused, not forced |
+| Malformed input (for example a bad order number) | Rejected by schema validation before the tool runs; this is not written to the audit log |
+| Rate limit exceeded on HTTP | `429` with a `Retry-After` header; the limit is per key and counts every authenticated request |
+| Missing, invalid or revoked API key | `401`; the request never reaches a tool |
+| Database unreachable | `/health` answers `503` within a few seconds (connect timeout, no connection details in the body); tool calls return a generic error with a request id |
+| Database slow to start | `storeops bootstrap` waits up to 60 seconds (`DB_WAIT_TIMEOUT_SECONDS`), then exits with a clear message |
+| Unexpected exception inside a tool | The client sees a generic message and a request id; the stack trace stays in the logs and the failure is audited |
+
+## Numbers
+
+Measured on 2026-12-11.
+
+| Metric | Value | How |
+|---|---|---|
+| Tests | 108 passing in the default run (unit, integration with Testcontainers, tool contract, stdio, HTTP); 2 end-to-end tests run in CI against the compose stack | `uv run pytest` |
+| Coverage | 91.9% branch coverage; CI fails under 80% | `uv run pytest` |
+| Tool latency | median 68 ms, p95 85 ms (30 sequential `get_order` calls over HTTP) | local Docker Desktop, single replica |
+| Image size | 337 MB | `docker image ls storeops-mcp:local` |
+
+## Tech stack
+
+Python 3.12, uv, the official MCP Python SDK, Starlette and uvicorn for HTTP, Postgres 16, SQLAlchemy 2 and Alembic, pydantic-settings, pytest with Testcontainers, ruff and mypy (strict), Docker Compose, GitHub Actions, Terraform and Azure Container Apps.
+
+## Project structure
+
+```
+src/storeops/   server.py (tools and tool edge), http.py (auth, rate limit, /health), cli.py,
+                policy.py (pure rules), customers.py, orders.py, returns.py, notes.py,
+                confirm.py, audit.py, auth.py, bootstrap.py, seed.py, db.py, models.py, config.py
+migrations/     Alembic schema and role grants
+tests/          unit, integration, e2e
+infra/          Terraform for Azure Container Apps
+docs/adr/       decision records
+.github/        CI and deploy workflows
+```
+
+## Design decisions
+
+- [0001 stdio and HTTP with API keys](docs/adr/0001-transports-and-api-keys.md): local use needs no auth, hosted use needs a key; OAuth 2.1 is the next step.
+- [0002 Two-step confirmation](docs/adr/0002-two-step-confirmation-tokens.md): server-stored, single-use tokens so a model cannot change or repeat a destructive action.
+- [0003 Postgres for everything](docs/adr/0003-postgres-for-everything.md): data, tokens, audit log and keys in one database, one transaction per call.
+- [0004 Postgres sidecar on Azure](docs/adr/0004-azure-postgres-sidecar.md): near-zero idle cost, in exchange for data that resets and one replica.
+- [0005 Least-privilege database roles](docs/adr/0005-least-privilege-db-roles.md): read and write roles, and an audit log the application cannot rewrite.
+
+## Deploy to Azure
+
+Needs an Azure subscription, `az` and Terraform, and `terraform destroy` removes everything. The first deploy has manual steps because the image has to exist before the infrastructure does:
+
+1. Run the **Deploy** workflow manually on `main` to push `ghcr.io/vivektmore/storeops-mcp:sha-<sha>`. Its deploy job fails until step 4, which is expected. Make the GHCR package public.
+2. `az login`, then in `infra/`: `terraform init` and `terraform apply -var subscription_id=<id> -var bootstrap_api_key=<key> -var image=ghcr.io/vivektmore/storeops-mcp:sha-<sha>`.
+3. Create the GitHub environment `production` and restrict it to `v*` tags (and `main`). Add the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (from the Terraform outputs) and `STOREOPS_API_KEY` (the bootstrap key), and the variable `STOREOPS_APP_URL` (output `app_url`).
+4. Push a `v*` tag. The workflow builds and pushes the image, updates the Container App through OIDC and runs `scripts/smoke.py` (`/health`, then `tools/list` and a `get_order` call).
+
+The Container App scales to zero with at most one replica and runs Postgres as a sidecar on ephemeral storage, so data resets on every cold start and the first request after idle takes a while ([ADR 0004](docs/adr/0004-azure-postgres-sidecar.md)). Terraform state is local and holds the bootstrap key and database passwords; keep it private.
+
+## Possible next steps
+
+- OAuth 2.1 so claude.ai and ChatGPT web connectors can connect (see ADR 0001)
+- A payment gateway; refunds are recorded, not paid
+- Stock tools such as restock and price changes; stock now changes only as a side effect of returns and cancellations
+- Hide write tools from read-only keys in `tools/list`; today they are refused at call time
+- Rate limit unauthenticated requests too, and share limiter state across replicas
+- Managed Postgres, so data survives restarts and more than one replica is possible
+- Clean up expired pending actions
+
+## Hire me
+
+Looking for an engineer to build or harden MCP servers and AI integrations?
+
+- LinkedIn: https://www.linkedin.com/in/vivektmore/
+- Email: vivektmore@gmail.com
+
+---
+Swanvik Home & Kitchen is a fictional store used as the reference business; all data is synthetic.
