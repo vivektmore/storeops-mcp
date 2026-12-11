@@ -55,6 +55,7 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-m 'not e2e' --cov=storeops --cov-branch --cov-report=term-missing"
 markers = ["e2e: end-to-end tests that need a running stack"]
 
