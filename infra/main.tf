@@ -1,0 +1,245 @@
+terraform {
+  required_version = ">= 1.6"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 4.0"
+    }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 3.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  subscription_id = var.subscription_id
+  features {}
+}
+
+provider "azuread" {}
+
+data "azuread_client_config" "current" {}
+
+resource "azurerm_resource_group" "main" {
+  name     = "rg-storeops-mcp"
+  location = var.location
+  tags     = var.tags
+}
+
+resource "azurerm_log_analytics_workspace" "main" {
+  name                = "log-storeops-mcp"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  tags                = var.tags
+}
+
+resource "azurerm_container_app_environment" "main" {
+  name                       = "cae-storeops-mcp"
+  location                   = azurerm_resource_group.main.location
+  resource_group_name        = azurerm_resource_group.main.name
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
+  tags                       = var.tags
+}
+
+# Alphanumeric only so the passwords can sit inside a database URL without escaping.
+resource "random_password" "db_admin" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "db_read" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "db_write" {
+  length  = 32
+  special = false
+}
+
+# Postgres runs as a second container in the same app (reached on localhost) to avoid a
+# managed database for a small, seeded dataset. Its data lives on an EmptyDir volume, so it is
+# re-created and re-seeded whenever the replica restarts or scales to zero.
+resource "azurerm_container_app" "app" {
+  name                         = "ca-storeops-mcp"
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  resource_group_name          = azurerm_resource_group.main.name
+  revision_mode                = "Single"
+  tags                         = var.tags
+
+  secret {
+    name  = "database-url-admin"
+    value = "postgresql+psycopg://storeops:${random_password.db_admin.result}@localhost:5432/storeops"
+  }
+
+  secret {
+    name  = "database-url-read"
+    value = "postgresql+psycopg://storeops_app_read:${random_password.db_read.result}@localhost:5432/storeops"
+  }
+
+  secret {
+    name  = "database-url-write"
+    value = "postgresql+psycopg://storeops_app_write:${random_password.db_write.result}@localhost:5432/storeops"
+  }
+
+  secret {
+    name  = "postgres-password"
+    value = random_password.db_admin.result
+  }
+
+  secret {
+    name  = "bootstrap-api-key"
+    value = var.bootstrap_api_key
+  }
+
+  ingress {
+    external_enabled = true
+    target_port      = 8000
+    transport        = "auto"
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  template {
+    min_replicas = 0
+    max_replicas = 1
+
+    volume {
+      name         = "pgdata"
+      storage_type = "EmptyDir"
+    }
+
+    # Index 0. Total CPU/memory (0.75 / 1.5Gi) is one of the combinations Container Apps accepts.
+    container {
+      name   = "postgres"
+      image  = "postgres:16-alpine"
+      cpu    = 0.25
+      memory = "0.5Gi"
+
+      env {
+        name  = "POSTGRES_USER"
+        value = "storeops"
+      }
+      env {
+        name  = "POSTGRES_DB"
+        value = "storeops"
+      }
+      env {
+        name        = "POSTGRES_PASSWORD"
+        secret_name = "postgres-password"
+      }
+      # A subdirectory, because the volume root is not empty (initdb refuses a non-empty directory).
+      env {
+        name  = "PGDATA"
+        value = "/var/lib/postgresql/data/pgdata"
+      }
+
+      volume_mounts {
+        name = "pgdata"
+        path = "/var/lib/postgresql/data"
+      }
+    }
+
+    # Index 1: the deploy workflow and ignore_changes below refer to this container by position.
+    container {
+      name    = "app"
+      image   = var.image
+      cpu     = 0.5
+      memory  = "1Gi"
+      command = ["sh", "-c", "storeops bootstrap && storeops serve --transport http"]
+
+      env {
+        name  = "TRANSPORT"
+        value = "http"
+      }
+      env {
+        name  = "HOST"
+        value = "0.0.0.0"
+      }
+      env {
+        name  = "PORT"
+        value = "8000"
+      }
+      env {
+        name  = "LOG_LEVEL"
+        value = "INFO"
+      }
+      env {
+        name        = "DATABASE_URL_ADMIN"
+        secret_name = "database-url-admin"
+      }
+      env {
+        name        = "DATABASE_URL_READ"
+        secret_name = "database-url-read"
+      }
+      env {
+        name        = "DATABASE_URL_WRITE"
+        secret_name = "database-url-write"
+      }
+      env {
+        name        = "BOOTSTRAP_API_KEY"
+        secret_name = "bootstrap-api-key"
+      }
+
+      # Allows about 100 seconds for Postgres to start, migrations to run and the seed to load.
+      startup_probe {
+        transport               = "HTTP"
+        port                    = 8000
+        path                    = "/health"
+        initial_delay           = 5
+        interval_seconds        = 10
+        failure_count_threshold = 10
+      }
+    }
+
+    http_scale_rule {
+      name                = "http-concurrency"
+      concurrent_requests = "10"
+    }
+  }
+
+  lifecycle {
+    # The deploy workflow rolls out new images with `az containerapp update`.
+    ignore_changes = [template[0].container[1].image]
+  }
+}
+
+# Keyless deploys: GitHub Actions exchanges its OIDC token for an Azure token, so no
+# long-lived Azure secret is stored in GitHub.
+resource "azuread_application" "deploy" {
+  display_name = "sp-storeops-mcp-deploy"
+  owners       = [data.azuread_client_config.current.object_id]
+  tags         = [for k, v in var.tags : "${k}:${v}"]
+}
+
+resource "azuread_service_principal" "deploy" {
+  client_id = azuread_application.deploy.client_id
+  owners    = [data.azuread_client_config.current.object_id]
+}
+
+resource "azuread_application_federated_identity_credential" "github" {
+  application_id = azuread_application.deploy.id
+  display_name   = "github-production"
+  description    = "Deploy workflow, GitHub environment production"
+  audiences      = ["api://AzureADTokenExchange"]
+  issuer         = "https://token.actions.githubusercontent.com"
+  subject        = "repo:${var.github_repo}:environment:production"
+}
+
+# Scoped to this resource group only.
+resource "azurerm_role_assignment" "deploy" {
+  scope                = azurerm_resource_group.main.id
+  role_definition_name = "Contributor"
+  principal_id         = azuread_service_principal.deploy.object_id
+}

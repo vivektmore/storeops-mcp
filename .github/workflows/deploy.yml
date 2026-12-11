@@ -1,0 +1,95 @@
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a deploy half way; queue the next one instead.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/vivektmore/storeops-mcp
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      sha_tag: ${{ steps.tags.outputs.sha_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out image tags
+        id: tags
+        run: |
+          sha_tag="sha-${GITHUB_SHA::7}"
+          tags="${IMAGE}:${sha_tag}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tags="${tags},${IMAGE}:${GITHUB_REF_NAME#v}"
+          fi
+          echo "sha_tag=${sha_tag}" >> "$GITHUB_OUTPUT"
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Deploys the immutable sha tag, so the running revision maps to one commit.
+      - name: Update the app container
+        run: |
+          az containerapp update \
+            --name ca-storeops-mcp \
+            --resource-group rg-storeops-mcp \
+            --container-name app \
+            --image "${IMAGE}:${{ needs.image.outputs.sha_tag }}"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.14"
+          python-version: "3.12"
+          enable-cache: true
+
+      - run: uv sync --locked
+
+      # The first request wakes a scaled-to-zero app, hence the long timeout.
+      - name: Smoke test
+        env:
+          APP_URL: ${{ vars.STOREOPS_APP_URL }}
+          API_KEY: ${{ secrets.STOREOPS_API_KEY }}
+        run: uv run python scripts/smoke.py --url "$APP_URL" --key "$API_KEY" --timeout 180
