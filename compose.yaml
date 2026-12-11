@@ -20,8 +20,8 @@ services:
     env_file: .env
     environment: &db-urls
       DATABASE_URL_ADMIN: postgresql+psycopg://${POSTGRES_USER:-storeops}:${POSTGRES_PASSWORD:-storeops}@postgres:5432/${POSTGRES_DB:-storeops}
-      DATABASE_URL_READ: postgresql+psycopg://storeops_app_read:local-read-pw@postgres:5432/${POSTGRES_DB:-storeops}
-      DATABASE_URL_WRITE: postgresql+psycopg://storeops_app_write:local-write-pw@postgres:5432/${POSTGRES_DB:-storeops}
+      DATABASE_URL_READ: postgresql+psycopg://storeops_app_read:${POSTGRES_READ_PASSWORD:-local-read-pw}@postgres:5432/${POSTGRES_DB:-storeops}
+      DATABASE_URL_WRITE: postgresql+psycopg://storeops_app_write:${POSTGRES_WRITE_PASSWORD:-local-write-pw}@postgres:5432/${POSTGRES_DB:-storeops}
     depends_on:
       postgres:
         condition: service_healthy

@@ -53,7 +53,7 @@ def main() -> int:
     except Exception as exc:  # any failure becomes a one-line reason; the key is never in it
         print(f"smoke failed: {type(exc).__name__}: {exc}")
         return 1
-    print("smoke ok: /health 200, 8 tools, get_order SHK-1042 succeeded")
+    print(f"smoke ok: /health 200, {EXPECTED_TOOLS} tools, get_order SHK-1042 succeeded")
     return 0
 
 
