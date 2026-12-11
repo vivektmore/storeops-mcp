@@ -14,7 +14,7 @@ One Container App with two containers: the app and a `postgres:16-alpine` sideca
 
 ## Consequences
 - **Data resets** whenever the replica restarts or scales to zero, and the seed is applied again.
-- **Cold start takes roughly 10 to 20 seconds** (database start, migrate, seed); the startup probe allows about 105 seconds. This is an estimate, not yet a measurement.
+- **A cold start runs Postgres init, migrate and seed before serving**; the startup probe allows about 105 seconds.
 - **At most one replica**, which is what makes the in-memory rate limiter correct.
 - **Secrets are in Terraform state**: the bootstrap API key and database passwords. State is local and git-ignored; do not commit or share it.
 - Revisit with a managed database if the data has to survive restarts or traffic needs several replicas.
