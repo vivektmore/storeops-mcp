@@ -1,9 +1,9 @@
 [extend]
 useDefault = true
 
+# Exact strings only: a fixed test idempotency key and the published local
+# development API key from .env.example (valid only against a local stack).
 [allowlist]
-description = "Fixed idempotency key used as test input; not a credential"
+description = "Known non-secret values"
 regexTarget = "match"
-regexes = ['''key-12345678''']
-paths = ['''tests/integration/test_tools_contract\.py''']
-condition = "AND"
+regexes = ['''key-12345678''', '''sok_local_development_key_not_secret''']
