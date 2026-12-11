@@ -2,20 +2,38 @@
 
 from datetime import datetime
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from storeops.db import Order, OrderItem, OrderNote, Product, Return, escape_like
+from storeops.db import (
+    Cancellation,
+    Order,
+    OrderItem,
+    OrderNote,
+    Product,
+    Return,
+    escape_like,
+)
 from storeops.errors import NotFound, PolicyViolation
 from storeops.models import (
+    ActionKind,
+    ActionResult,
+    CancelRequest,
     NoteOut,
     OrderDetail,
     OrderLineOut,
+    OrderStatus,
     ReturnOut,
     StockItem,
     StockResult,
 )
-from storeops.policy import OrderFacts, OrderLine, line_return_status
+from storeops.policy import (
+    CancelDecision,
+    OrderFacts,
+    OrderLine,
+    evaluate_cancel,
+    line_return_status,
+)
 
 
 def load_order_facts(
@@ -127,4 +145,38 @@ def check_stock(session: Session, sku: str | None, query: str | None, limit: int
             )
             for p in session.scalars(stmt)
         ]
+    )
+
+
+def preview_cancel(session: Session, req: CancelRequest) -> CancelDecision:
+    _, facts = load_order_facts(session, req.order_number)
+    return evaluate_cancel(facts)
+
+
+def execute_cancel(session: Session, req: CancelRequest, actor: str, now: datetime) -> ActionResult:
+    """Lock the order, re-check it is still `placed`, cancel it and put every unit back in stock."""
+    order, facts = load_order_facts(session, req.order_number, lock=True)
+    decision = evaluate_cancel(facts)
+    order.status = OrderStatus.CANCELLED
+    for line, qty in decision.lines:
+        # Atomic increment so concurrent restocks of the same product cannot lose updates.
+        session.execute(
+            update(Product).where(Product.sku == line.sku).values(stock_qty=Product.stock_qty + qty)
+        )
+    row = Cancellation(
+        order_id=order.id,
+        reason=req.reason,
+        refund_cents=decision.refund_cents,
+        actor=actor,
+        created_at=now,
+    )
+    session.add(row)
+    session.flush()
+    return ActionResult(
+        action=ActionKind.CANCEL,
+        record_id=row.id,
+        order_number=order.number,
+        refund_cents=decision.refund_cents,
+        restocked=True,
+        replayed=False,
     )

@@ -3,7 +3,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Scope(StrEnum):
@@ -128,3 +128,46 @@ class StockResult(BaseModel):
 class NoteResult(BaseModel):
     note_id: int
     created: bool
+
+
+class ReturnItemIn(BaseModel):
+    sku: str
+    quantity: int = Field(ge=1, le=100)
+
+
+class ReturnRequest(BaseModel):
+    order_number: str
+    items: list[ReturnItemIn] = Field(min_length=1, max_length=20)
+    reason: ReturnReason
+
+
+class CancelRequest(BaseModel):
+    order_number: str
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class PreviewLine(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_price_cents: int
+
+
+class ActionPreview(BaseModel):
+    action: ActionKind
+    order_number: str
+    refund_cents: int
+    items: list[PreviewLine]
+    restock: bool
+    confirmation_token: str
+    expires_at: datetime
+    message: str
+
+
+class ActionResult(BaseModel):
+    action: ActionKind
+    record_id: int
+    order_number: str
+    refund_cents: int
+    restocked: bool
+    replayed: bool
