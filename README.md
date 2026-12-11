@@ -146,7 +146,7 @@ Needs an Azure subscription, `az` and Terraform, and `terraform destroy` removes
 
 1. Run the **Deploy** workflow manually on `main` to push `ghcr.io/vivektmore/storeops-mcp:sha-<sha>`. Its deploy job fails until step 4, which is expected. Make the GHCR package public.
 2. `az login`, then in `infra/`: `terraform init` and `terraform apply -var subscription_id=<id> -var bootstrap_api_key=<key> -var image=ghcr.io/vivektmore/storeops-mcp:sha-<sha>`.
-3. Create the GitHub environment `production` and restrict it to `v*` tags (and `main`). Add the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (from the Terraform outputs) and `STOREOPS_API_KEY` (the bootstrap key), and the variable `STOREOPS_APP_URL` (output `app_url`).
+3. Create the GitHub environment `production` and restrict it to `v*` tags (and `main`). Add the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (from the Terraform outputs) and `STOREOPS_API_KEY` (the bootstrap key) and `STOREOPS_APP_URL` (output `app_url`). The URL is a secret too, so it is masked in public run logs.
 4. Push a `v*` tag. The workflow builds and pushes the image, updates the Container App through OIDC and runs `scripts/smoke.py` (`/health`, then `tools/list` and a `get_order` call). A `v*` tag deploys without waiting for CI, so tag only commits whose CI run passed.
 
 The Container App scales to zero with at most one replica and runs Postgres as a sidecar on ephemeral storage, so data resets whenever the app restarts or scales to zero, and the first request after idle waits for startup ([ADR 0004](docs/adr/0004-azure-postgres-sidecar.md)). Terraform state is local and holds the bootstrap key and database passwords; keep it private.

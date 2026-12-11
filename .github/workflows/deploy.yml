@@ -73,13 +73,15 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # Deploys the immutable sha tag, so the running revision maps to one commit.
+      # --output none: the default JSON holds resource ids and the app address, and run logs are public.
       - name: Update the app container
         run: |
           az containerapp update \
             --name ca-storeops-mcp \
             --resource-group rg-storeops-mcp \
             --container-name app \
-            --image "${IMAGE}:${{ needs.image.outputs.sha_tag }}"
+            --image "${IMAGE}:${{ needs.image.outputs.sha_tag }}" \
+            --output none
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -92,6 +94,6 @@ jobs:
       # The first request wakes a scaled-to-zero app, hence the long timeout.
       - name: Smoke test
         env:
-          APP_URL: ${{ vars.STOREOPS_APP_URL }}
+          APP_URL: ${{ secrets.STOREOPS_APP_URL }}
           API_KEY: ${{ secrets.STOREOPS_API_KEY }}
         run: uv run python scripts/smoke.py --url "$APP_URL" --key "$API_KEY" --timeout 180
