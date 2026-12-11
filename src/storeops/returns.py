@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from storeops.db import OrderItem, Product, Return, ReturnItem
 from storeops.models import ActionKind, ActionResult, ReturnRequest
 from storeops.orders import load_order_facts
-from storeops.policy import RequestedLine, ReturnDecision, evaluate_return, restocks
+from storeops.policy import RequestedLine, ReturnDecision, evaluate_return
 
 
 def _requested(req: ReturnRequest) -> list[RequestedLine]:
@@ -45,8 +45,10 @@ def execute_return(
             .where(OrderItem.id == line.order_item_id)
             .values(returned_qty=OrderItem.returned_qty + qty)
         )
-        if restocks(req.reason):
-            # Atomic increment so concurrent restocks of the same product cannot lose updates.
+    if decision.restock:
+        # Sorted SKU order gives concurrent transactions one lock order, avoiding deadlocks.
+        # Atomic increment so concurrent restocks of the same product cannot lose updates.
+        for line, qty in sorted(decision.lines, key=lambda lq: lq[0].sku):
             session.execute(
                 update(Product)
                 .where(Product.sku == line.sku)

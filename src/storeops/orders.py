@@ -158,7 +158,8 @@ def execute_cancel(session: Session, req: CancelRequest, actor: str, now: dateti
     order, facts = load_order_facts(session, req.order_number, lock=True)
     decision = evaluate_cancel(facts)
     order.status = OrderStatus.CANCELLED
-    for line, qty in decision.lines:
+    # Sorted SKU order gives concurrent transactions one lock order, avoiding deadlocks.
+    for line, qty in sorted(decision.lines, key=lambda lq: lq[0].sku):
         # Atomic increment so concurrent restocks of the same product cannot lose updates.
         session.execute(
             update(Product).where(Product.sku == line.sku).values(stock_qty=Product.stock_qty + qty)

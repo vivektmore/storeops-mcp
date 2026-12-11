@@ -2,6 +2,7 @@
 
 import secrets
 from datetime import datetime, timedelta
+from typing import assert_never
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -91,11 +92,15 @@ def confirm_action(
     if pending is None or pending.actor != principal.actor:
         # Same message for both so another actor cannot probe which tokens exist.
         raise ConfirmationInvalid("unknown confirmation token")
-    if pending.consumed_at is not None and pending.result is not None:
+    if pending.consumed_at is not None:
+        if pending.result is None:
+            # A consumed token must never execute again, even if its stored result is missing.
+            raise ConfirmationInvalid("confirmation token already used")
         return ActionResult.model_validate(pending.result).model_copy(update={"replayed": True})
     if now > pending.expires_at:
         raise ConfirmationInvalid("confirmation token expired; create a new preview")
 
+    result: ActionResult
     if pending.action is ActionKind.RETURN:
         result = execute_return(
             session,
@@ -104,10 +109,12 @@ def confirm_action(
             now,
             settings.return_window_days,
         )
-    else:
+    elif pending.action is ActionKind.CANCEL:
         result = execute_cancel(
             session, CancelRequest.model_validate(pending.args), principal.actor, now
         )
+    else:
+        assert_never(pending.action)
     pending.consumed_at = now
     pending.result = result.model_dump(mode="json")
     return result

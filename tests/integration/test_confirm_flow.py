@@ -243,3 +243,36 @@ def test_concurrent_confirm_executes_once(
     assert sorted(r.replayed for r in results) == [False, True]
     assert _return_count(admin_engine) == 1
     assert _returned_qty(admin_engine, number) == 1
+
+
+@pytest.mark.usefixtures("clean_db")
+def test_consumed_token_without_result_is_never_executed(
+    admin_engine: Engine, engines: Engines, settings: Settings
+) -> None:
+    number, sku = _delivered(admin_engine)
+    token = _stage(engines, settings, _return_req(number, sku, 1, ReturnReason.DAMAGED))
+    with Session(admin_engine) as s, s.begin():
+        pending = s.get(PendingAction, token)
+        assert pending is not None
+        pending.consumed_at = NOW
+    with pytest.raises(ConfirmationInvalid, match="already used"):
+        _confirm(engines, settings, token)
+    assert _return_count(admin_engine) == 0
+
+
+@pytest.mark.usefixtures("clean_db")
+def test_confirm_rejected_when_window_closes_after_preview(
+    admin_engine: Engine, engines: Engines, settings: Settings
+) -> None:
+    with Session(admin_engine) as s, s.begin():
+        product = make_product(s)
+        order = make_order(s, make_customer(s), [(product, 1)], delivered_days_ago=29, now=NOW)
+        number, sku = order.number, product.sku
+    # A long token lifetime isolates the policy re-check from token expiry.
+    long_lived = settings.model_copy(update={"confirm_token_ttl_seconds": 3 * 86400})
+    token = _stage(engines, long_lived, _return_req(number, sku, 1, ReturnReason.DAMAGED))
+    with pytest.raises(PolicyViolation, match="30 days"):
+        _confirm(engines, long_lived, token, now=NOW + timedelta(days=2))
+    with Session(admin_engine) as s:
+        assert s.get(PendingAction, token).consumed_at is None  # type: ignore[union-attr]
+    assert _return_count(admin_engine) == 0
