@@ -6,12 +6,14 @@ import logging
 import sys
 from datetime import UTC, datetime
 
+import uvicorn
 from sqlalchemy.orm import Session
 
 from storeops.auth import create_api_key
 from storeops.bootstrap import run_bootstrap
 from storeops.config import load_settings
 from storeops.db import make_admin_engine, make_engines
+from storeops.http import build_app
 from storeops.models import Scope
 from storeops.server import build_server
 
@@ -72,7 +74,13 @@ def main(argv: list[str] | None = None) -> None:
         admin.dispose()
         print(key)
     elif args.transport == "http":
-        raise SystemExit("http transport is added in a later task")
+        # log_config=None: uvicorn must not install its own handlers over our JSON logging.
+        uvicorn.run(
+            build_app(settings, make_engines(settings)),
+            host=settings.host,
+            port=settings.port,
+            log_config=None,
+        )
     else:
         build_server(settings, make_engines(settings)).run("stdio")
 
