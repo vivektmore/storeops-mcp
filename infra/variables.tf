@@ -22,9 +22,8 @@ variable "bootstrap_api_key" {
 }
 
 variable "image" {
-  description = "Image for the app container. The default is a public placeholder; the deploy workflow replaces it with the GHCR image."
+  description = "Image for the app container on first apply: the GHCR sha tag built by the deploy workflow image job (ghcr.io/vivektmore/storeops-mcp:sha-<sha>) or one pushed from a local build. Later deploys change it through the workflow."
   type        = string
-  default     = "mcr.microsoft.com/k8se/quickstart:latest"
 }
 
 variable "tags" {

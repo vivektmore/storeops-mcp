@@ -38,6 +38,7 @@ resource "azurerm_log_analytics_workspace" "main" {
   resource_group_name = azurerm_resource_group.main.name
   sku                 = "PerGB2018"
   retention_in_days   = 30
+  daily_quota_gb      = 0.5
   tags                = var.tags
 }
 
@@ -157,7 +158,7 @@ resource "azurerm_container_app" "app" {
       image   = var.image
       cpu     = 0.5
       memory  = "1Gi"
-      command = ["sh", "-c", "storeops bootstrap && storeops serve --transport http"]
+      command = ["sh", "-c", "storeops bootstrap && exec storeops serve --transport http"]
 
       env {
         name  = "TRANSPORT"
@@ -226,6 +227,7 @@ resource "azuread_application" "deploy" {
 resource "azuread_service_principal" "deploy" {
   client_id = azuread_application.deploy.client_id
   owners    = [data.azuread_client_config.current.object_id]
+  tags      = [for k, v in var.tags : "${k}=${v}"]
 }
 
 resource "azuread_application_federated_identity_credential" "github" {
@@ -242,4 +244,7 @@ resource "azurerm_role_assignment" "deploy" {
   scope                = azurerm_resource_group.main.id
   role_definition_name = "Contributor"
   principal_id         = azuread_service_principal.deploy.object_id
+
+  # A just-created service principal may not be visible to the check yet.
+  skip_service_principal_aad_check = true
 }
