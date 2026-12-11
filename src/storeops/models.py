@@ -123,3 +123,8 @@ class StockItem(BaseModel):
 
 class StockResult(BaseModel):
     items: list[StockItem]
+
+
+class NoteResult(BaseModel):
+    note_id: int
+    created: bool
