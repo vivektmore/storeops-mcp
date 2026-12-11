@@ -52,6 +52,8 @@ def make_order(
     now: datetime,
 ) -> Order:
     """Build an order; dates are relative to `now` so tests never go stale."""
+    if status is OrderStatus.DELIVERED and delivered_days_ago is None:
+        delivered_days_ago = 0
     delivered_at = (
         now - timedelta(days=delivered_days_ago) if delivered_days_ago is not None else None
     )

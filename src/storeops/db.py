@@ -193,3 +193,8 @@ def make_admin_engine(settings: Settings) -> Engine:
         print("DATABASE_URL_ADMIN is required for this command.", file=sys.stderr)
         raise SystemExit(2)
     return create_engine(settings.database_url_admin.get_secret_value(), pool_pre_ping=True)
+
+
+def escape_like(text: str) -> str:
+    """Escape `\\`, `%` and `_` so user text matches literally; pair with `escape="\\\\"`."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
