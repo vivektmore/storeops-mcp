@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-storeops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-storeops}
+      POSTGRES_DB: ${POSTGRES_DB:-storeops}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    image: storeops-mcp:local
+    command: storeops bootstrap
+    env_file: .env
+    environment: &db-urls
+      DATABASE_URL_ADMIN: postgresql+psycopg://${POSTGRES_USER:-storeops}:${POSTGRES_PASSWORD:-storeops}@postgres:5432/${POSTGRES_DB:-storeops}
+      DATABASE_URL_READ: postgresql+psycopg://storeops_app_read:local-read-pw@postgres:5432/${POSTGRES_DB:-storeops}
+      DATABASE_URL_WRITE: postgresql+psycopg://storeops_app_write:local-write-pw@postgres:5432/${POSTGRES_DB:-storeops}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    image: storeops-mcp:local
+    env_file: .env
+    environment:
+      <<: *db-urls
+      TRANSPORT: http
+      HOST: 0.0.0.0
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
