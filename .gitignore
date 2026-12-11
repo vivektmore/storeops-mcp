@@ -3,6 +3,8 @@
 infra/.terraform/
 infra/*.tfstate*
 infra/*.tfvars
+infra/*.tfplan
+infra/crash*.log
 __pycache__/
 *.pyc
 .venv/
