@@ -81,3 +81,41 @@ def test_stock_cannot_go_negative(engines: Engines, admin_engine: Engine, clean_
 def test_ensure_login_roles_is_idempotent(admin_engine: Engine, settings: Settings) -> None:
     ensure_login_roles(admin_engine, settings)
     ensure_login_roles(admin_engine, settings)
+
+
+PENDING_INSERT = (
+    "INSERT INTO pending_actions (token, action, args, actor, expires_at) "
+    "VALUES ('t', 'cancel', '{}', 'a', now())"
+)
+
+
+def test_read_role_has_no_access_to_pending_actions(engines: Engines, clean_db: None) -> None:
+    for statement in ("SELECT * FROM pending_actions", PENDING_INSERT):
+        with (
+            pytest.raises(ProgrammingError, match="permission denied"),
+            engines.read.begin() as conn,
+        ):
+            conn.execute(text(statement))
+
+
+def test_write_role_can_insert_where_granted(
+    engines: Engines, admin_engine: Engine, clean_db: None
+) -> None:
+    order_id = _order_id(admin_engine)
+    with engines.write.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO order_notes (order_id, body, actor, idempotency_key, created_at) "
+                "VALUES (:oid, 'x', 'a', 'k', now())"
+            ),
+            {"oid": order_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO cancellations (order_id, reason, refund_cents, actor, created_at) "
+                "VALUES (:oid, 'r', 0, 'a', now())"
+            ),
+            {"oid": order_id},
+        )
+        conn.execute(text(PENDING_INSERT))
+        assert conn.execute(text("SELECT count(*) FROM pending_actions")).scalar_one() == 1

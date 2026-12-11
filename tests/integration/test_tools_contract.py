@@ -9,7 +9,7 @@ from mcp_types import CallToolResult
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from storeops import customers
+from storeops import customers, server
 from storeops.config import Settings
 from storeops.db import AuditLog, Engines
 from storeops.models import AuditOutcome, Scope
@@ -182,3 +182,35 @@ def test_internal_error_hides_details(
     row = audit_rows(admin_engine)[-1]
     assert row.outcome is AuditOutcome.ERROR
     assert row.detail == "internal error"
+
+
+@pytest.mark.usefixtures("seeded")
+def test_overlong_sku_in_return_is_rejected(settings: Settings, engines: Engines) -> None:
+    async def body(client: Client) -> CallToolResult:
+        return await client.call_tool(
+            "create_return",
+            {
+                "order_number": "SHK-1042",
+                "items": [{"sku": "A" * 33, "quantity": 1}],
+                "reason": "damaged",
+            },
+        )
+
+    assert run_session(settings, engines, body).is_error
+
+
+@pytest.mark.usefixtures("seeded")
+def test_domain_error_still_reaches_client_when_audit_write_fails(
+    settings: Settings, engines: Engines, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken_audit(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("audit down")
+
+    monkeypatch.setattr(server, "_audit_failure", broken_audit)
+
+    async def body(client: Client) -> CallToolResult:
+        return await client.call_tool("get_order", {"order_number": "SHK-9999"})
+
+    result = run_session(settings, engines, body)
+    assert result.is_error
+    assert "audit down" not in error_text(result)

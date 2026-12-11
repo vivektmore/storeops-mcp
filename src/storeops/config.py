@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     confirm_token_ttl_seconds: int = Field(default=300, gt=0)
     rate_limit_per_minute: int = Field(default=60, gt=0)
     max_page_size: int = Field(default=10, gt=0)
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     bootstrap_api_key: SecretStr | None = None
     bootstrap_api_key_name: str = "support-agent"

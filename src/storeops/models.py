@@ -131,7 +131,7 @@ class NoteResult(BaseModel):
 
 
 class ReturnItemIn(BaseModel):
-    sku: str
+    sku: str = Field(max_length=32)
     quantity: int = Field(ge=1, le=100)
 
 

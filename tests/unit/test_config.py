@@ -48,3 +48,14 @@ def test_missing_database_url_exits_with_variable_name(
 @pytest.mark.usefixtures("minimal_env")
 def test_secrets_not_in_repr() -> None:
     assert "secret-pw" not in repr(load_settings())
+
+
+@pytest.mark.usefixtures("minimal_env")
+def test_invalid_log_level_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("LOG_LEVEL", "LOUD")
+    with pytest.raises(SystemExit) as exc:
+        load_settings()
+    assert exc.value.code == 2
+    assert "LOG_LEVEL" in capsys.readouterr().err
