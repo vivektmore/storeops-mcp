@@ -1,0 +1,63 @@
+[project]
+name = "storeops-mcp"
+version = "0.1.0"
+description = "MCP server giving AI assistants scoped, audited access to a store's orders, customers, returns and stock."
+readme = "README.md"
+authors = [
+    { name = "Vivek More", email = "13122068+vivektmore@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "faker>=40.69.0",
+    "mcp>=2.3.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+    "tenacity>=9.2.1",
+    "uvicorn>=0.56.0",
+]
+
+[project.scripts]
+storeops = "storeops.cli:main"
+
+[tool.uv.build-backend]
+module-name = "storeops"
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.7",
+    "testcontainers[postgres]>=4.15.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "S", "RUF", "TD", "FIX"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not e2e' --cov=storeops --cov-branch --cov-report=term-missing"
+markers = ["e2e: end-to-end tests that need a running stack"]
+
+[tool.coverage.report]
+fail_under = 80
+exclude_also = ["if __name__ == .__main__.:"]
