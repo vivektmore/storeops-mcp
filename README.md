@@ -57,7 +57,7 @@ docker compose up --build
 curl http://localhost:8000/health
 ```
 
-The stack is Postgres, a one-shot migrate and seed step, and the HTTP server on port 8000. The seed is fictional store data, and `SHK-1042` is the kettle order delivered five days ago.
+The stack is Postgres, a one-shot migrate and seed step, and the HTTP server on port 8000. The seed is fictional store data, and `SHK-1042` is the kettle order delivered five days ago. Compose publishes only port 8000, on loopback, and not Postgres port 5432, so running `uv run storeops serve` on the host needs its own reachable Postgres.
 
 **Claude Code over HTTP** (the key is the local default from `.env.example`):
 
@@ -81,6 +81,12 @@ claude mcp add --transport http storeops http://localhost:8000/mcp --header "Aut
 
 The container reads `.env`. `STDIO_ACTOR` and `STDIO_SCOPES` (default `read,write`) set who the audit log names and what the session may do; set `STDIO_SCOPES=read` for a read-only session. Create further HTTP keys with `docker compose run --rm migrate storeops create-key --name reviewer --scopes read` (the key is printed once).
 
+A key's name is its identity: it is the actor in the audit log, and confirmation tokens and the rate-limit window are shared by every key with the same name, so give each key a distinct name. Names are not enforced as unique. Changing `BOOTSTRAP_API_KEY` with a persistent volume adds a key and leaves the old one valid. Revoke a key in the database:
+
+```sql
+UPDATE api_keys SET revoked_at = now() WHERE name = 'reviewer';
+```
+
 ## What breaks and how it's handled
 
 | Failure | What happens |
@@ -91,10 +97,11 @@ The container reads `.env`. `STDIO_ACTOR` and `STDIO_SCOPES` (default `read,writ
 | Return requested outside the 30-day window, for more than was bought, or on an undelivered order | Rejected at preview with the rule that failed |
 | Stock or order status changed between preview and confirm | Rules are re-checked inside the confirm transaction; the action is refused, not forced |
 | Malformed input (for example a bad order number) | Rejected by schema validation before the tool runs; this is not written to the audit log |
-| Rate limit exceeded on HTTP | `429` with a `Retry-After` header; the limit is per key and counts every authenticated request |
+| Rate limit exceeded on HTTP | `429` with a `Retry-After` header; the limit is per key name and counts every authenticated request |
 | Missing, invalid or revoked API key | `401`; the request never reaches a tool |
 | Database unreachable | `/health` answers `503` within a few seconds (connect timeout, no connection details in the body); tool calls return a generic error with a request id |
 | Database slow to start | `storeops bootstrap` waits up to 60 seconds (`DB_WAIT_TIMEOUT_SECONDS`), then exits with a clear message |
+| Personal data in audit arguments | Values shaped like an email address or phone number are masked before they are written; free-text fields (note body, cancel reason) are stored as written, so keep personal data out of them |
 | Unexpected exception inside a tool | The client sees a generic message and a request id; the stack trace stays in the logs and the failure is audited |
 
 ## Numbers
@@ -140,7 +147,7 @@ Needs an Azure subscription, `az` and Terraform, and `terraform destroy` removes
 1. Run the **Deploy** workflow manually on `main` to push `ghcr.io/vivektmore/storeops-mcp:sha-<sha>`. Its deploy job fails until step 4, which is expected. Make the GHCR package public.
 2. `az login`, then in `infra/`: `terraform init` and `terraform apply -var subscription_id=<id> -var bootstrap_api_key=<key> -var image=ghcr.io/vivektmore/storeops-mcp:sha-<sha>`.
 3. Create the GitHub environment `production` and restrict it to `v*` tags (and `main`). Add the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (from the Terraform outputs) and `STOREOPS_API_KEY` (the bootstrap key), and the variable `STOREOPS_APP_URL` (output `app_url`).
-4. Push a `v*` tag. The workflow builds and pushes the image, updates the Container App through OIDC and runs `scripts/smoke.py` (`/health`, then `tools/list` and a `get_order` call).
+4. Push a `v*` tag. The workflow builds and pushes the image, updates the Container App through OIDC and runs `scripts/smoke.py` (`/health`, then `tools/list` and a `get_order` call). A `v*` tag deploys without waiting for CI, so tag only commits whose CI run passed.
 
 The Container App scales to zero with at most one replica and runs Postgres as a sidecar on ephemeral storage, so data resets whenever the app restarts or scales to zero, and the first request after idle waits for startup ([ADR 0004](docs/adr/0004-azure-postgres-sidecar.md)). Terraform state is local and holds the bootstrap key and database passwords; keep it private.
 
@@ -153,6 +160,7 @@ The Container App scales to zero with at most one replica and runs Postgres as a
 - Rate limit unauthenticated requests too, and share limiter state across replicas
 - Managed Postgres, so data survives restarts and more than one replica is possible
 - Clean up expired pending actions
+- A `revoke-key` command and unique key names
 
 ## Hire me
 
