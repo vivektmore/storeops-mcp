@@ -121,10 +121,11 @@ resource "azurerm_container_app" "app" {
       storage_type = "EmptyDir"
     }
 
+    # The postgres tag is not seen by Dependabot; bump it together with compose.yaml.
     # Index 0. Total CPU/memory (0.75 / 1.5Gi) is one of the combinations Container Apps accepts.
     container {
       name   = "postgres"
-      image  = "postgres:16-alpine"
+      image  = "postgres:16.16-alpine"
       cpu    = 0.25
       memory = "0.5Gi"
 

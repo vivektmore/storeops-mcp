@@ -3,9 +3,7 @@ name = "storeops-mcp"
 version = "0.1.0"
 description = "MCP server giving AI assistants scoped, audited access to a store's orders, customers, returns and stock."
 readme = "README.md"
-authors = [
-    { name = "Vivek More", email = "13122068+vivektmore@users.noreply.github.com" }
-]
+authors = [{ name = "vivektmore" }]
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
