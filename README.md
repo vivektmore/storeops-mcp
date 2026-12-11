@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
 
-An MCP (Model Context Protocol) server that connects Claude, or any MCP client, to a store's database. Reads and writes are separate scopes, destructive actions need a preview and a confirmation, and every tool call is audited.
+An MCP (Model Context Protocol) server that connects Claude, or any MCP client, to a store's database. Reads and writes are separate scopes, destructive actions need a preview and a confirmation, and every tool call that reaches the tool layer is audited.
 
 > Swanvik Home & Kitchen is a fictional store used as the reference business; all data is synthetic.
 
@@ -142,7 +142,7 @@ Needs an Azure subscription, `az` and Terraform, and `terraform destroy` removes
 3. Create the GitHub environment `production` and restrict it to `v*` tags (and `main`). Add the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (from the Terraform outputs) and `STOREOPS_API_KEY` (the bootstrap key), and the variable `STOREOPS_APP_URL` (output `app_url`).
 4. Push a `v*` tag. The workflow builds and pushes the image, updates the Container App through OIDC and runs `scripts/smoke.py` (`/health`, then `tools/list` and a `get_order` call).
 
-The Container App scales to zero with at most one replica and runs Postgres as a sidecar on ephemeral storage, so data resets on every cold start and the first request after idle takes a while ([ADR 0004](docs/adr/0004-azure-postgres-sidecar.md)). Terraform state is local and holds the bootstrap key and database passwords; keep it private.
+The Container App scales to zero with at most one replica and runs Postgres as a sidecar on ephemeral storage, so data resets whenever the app restarts or scales to zero, and the first request after idle waits for startup ([ADR 0004](docs/adr/0004-azure-postgres-sidecar.md)). Terraform state is local and holds the bootstrap key and database passwords; keep it private.
 
 ## Possible next steps
 
