@@ -1,14 +1,24 @@
 """Database setup run before the server starts: migrations and login roles."""
 
+import logging
+from datetime import datetime
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from psycopg import sql
-from sqlalchemy import Engine
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+from tenacity import Retrying, stop_after_delay, wait_exponential
 
+from storeops.auth import create_api_key
 from storeops.config import Settings
+from storeops.db import make_admin_engine
+from storeops.models import Scope
+from storeops.seed import is_seeded, seed
+
+logger = logging.getLogger(__name__)
 
 
 def _root() -> Path:
@@ -60,3 +70,51 @@ def ensure_login_roles(admin: Engine, settings: Settings) -> None:
         conn.commit()
     finally:
         raw.close()
+
+
+def wait_for_db(url: str, timeout_s: int) -> None:
+    """Block until the database answers, so a cold start survives a slow Postgres sidecar."""
+    engine = create_engine(url)
+    try:
+        for attempt in Retrying(
+            stop=stop_after_delay(timeout_s),
+            wait=wait_exponential(multiplier=0.25, max=2),
+        ):
+            with attempt, engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+    except Exception:
+        # The URL holds a password, so it is deliberately left out of the message.
+        raise SystemExit(f"database not reachable after {timeout_s} s") from None
+    finally:
+        engine.dispose()
+
+
+def run_bootstrap(settings: Settings, now: datetime) -> None:
+    """Idempotent cold-start sequence: wait, migrate, create roles, seed once, register the key."""
+    if settings.database_url_admin is None:
+        raise SystemExit("DATABASE_URL_ADMIN is required to run bootstrap.")
+    wait_for_db(settings.database_url_admin.get_secret_value(), settings.db_wait_timeout_seconds)
+    logger.info("database reachable")
+    migrate(settings)
+    logger.info("migrations applied")
+    admin = make_admin_engine(settings)
+    try:
+        ensure_login_roles(admin, settings)
+        logger.info("login roles ready")
+        with Session(admin) as session, session.begin():
+            if is_seeded(session):
+                logger.info("seed data already present, skipping")
+            else:
+                seed(session, now)
+                logger.info("seed data inserted")
+            if settings.bootstrap_api_key is not None:
+                create_api_key(
+                    session,
+                    settings.bootstrap_api_key_name,
+                    frozenset({Scope.READ, Scope.WRITE}),
+                    now,
+                    key=settings.bootstrap_api_key.get_secret_value(),
+                )
+                logger.info("bootstrap API key registered as %s", settings.bootstrap_api_key_name)
+    finally:
+        admin.dispose()
