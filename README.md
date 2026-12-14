@@ -10,7 +10,7 @@ An MCP (Model Context Protocol) server that connects Claude, or any MCP client, 
 
 > Swanvik Home & Kitchen is a fictional store used as the reference business; all data is synthetic.
 
-[![Claude Code prepares a refund preview for order SHK-1042 and applies it only after the agent approves, while the audit log, confirmation token and returns table update live](docs/media/refund-preview-confirm.gif)](https://youtu.be/snALk-nr5Ag)
+[![Claude Code prepares a refund preview for order SHK-1042 and applies it only after the agent approves, then declines a return on SHK-1043 because the 30-day window has closed, while the audit log, confirmation token and returns table update live](docs/media/support-tickets.gif)](https://youtu.be/snALk-nr5Ag)
 
 ▶ **[Watch the 2.5-minute walkthrough](https://youtu.be/snALk-nr5Ag)**: two support tickets handled end to end, then how it works, runs and deploys. The hosted server is private, so the recording stands in for a live link.
 
