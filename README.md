@@ -10,6 +10,10 @@ An MCP (Model Context Protocol) server that connects Claude, or any MCP client, 
 
 > Swanvik Home & Kitchen is a fictional store used as the reference business; all data is synthetic.
 
+[![Claude Code prepares a refund preview for order SHK-1042 and applies it only after the agent approves, while the audit log, confirmation token and returns table update live](docs/media/refund-preview-confirm.gif)](https://youtu.be/snALk-nr5Ag)
+
+▶ **[Watch the 2.5-minute walkthrough](https://youtu.be/snALk-nr5Ag)**: two support tickets handled end to end, then how it works, runs and deploys. The hosted server is private, so the recording stands in for a live link.
+
 ## What it does
 
 - **Eight tools for support work:** find and read customers, read orders with tracking and return eligibility, check stock, add order notes, and return or cancel an order.
@@ -52,7 +56,7 @@ stdio has one local user, so identity and scopes come from configuration. HTTP r
 ## Quick start
 
 ```bash
-cp .env.example .env
+cp .env.example .env    # then edit .env for your setup; the defaults work locally
 docker compose up --build
 curl http://localhost:8000/health
 ```
