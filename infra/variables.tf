@@ -10,9 +10,13 @@ variable "location" {
 }
 
 variable "github_repo" {
-  description = "GitHub repository (owner/name) allowed to deploy through OIDC."
+  description = <<-EOT
+    Repository part of the GitHub OIDC subject allowed to deploy. Newer repositories
+    present the immutable form owner@ownerId/name@repoId (both ids are public; a
+    failed azure/login step prints the exact subject).
+  EOT
   type        = string
-  default     = "vivektmore/storeops-mcp"
+  default     = "vivektmore@13122068/storeops-mcp@1492496466"
 }
 
 variable "bootstrap_api_key" {
