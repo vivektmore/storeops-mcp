@@ -35,7 +35,7 @@ jobs:
       # Integration tests start Postgres with Testcontainers; Docker is preinstalled on the runner.
       - run: uv run pytest
 
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
