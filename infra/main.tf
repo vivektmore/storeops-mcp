@@ -48,6 +48,12 @@ resource "azurerm_container_app_environment" "main" {
   resource_group_name        = azurerm_resource_group.main.name
   log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
   tags                       = var.tags
+
+  # Azure now creates every environment with this built-in profile (same scale-to-zero billing).
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 # Alphanumeric only so the passwords can sit inside a database URL without escaping.
@@ -74,6 +80,7 @@ resource "azurerm_container_app" "app" {
   container_app_environment_id = azurerm_container_app_environment.main.id
   resource_group_name          = azurerm_resource_group.main.name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   tags                         = var.tags
 
   secret {
@@ -228,7 +235,7 @@ resource "azuread_application" "deploy" {
 resource "azuread_service_principal" "deploy" {
   client_id = azuread_application.deploy.client_id
   owners    = [data.azuread_client_config.current.object_id]
-  tags      = [for k, v in var.tags : "${k}=${v}"]
+  tags      = [for k, v in var.tags : "${k}:${v}"]
 }
 
 resource "azuread_application_federated_identity_credential" "github" {
