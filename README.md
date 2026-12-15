@@ -5,7 +5,6 @@
 [![CI](https://github.com/vivektmore/storeops-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/vivektmore/storeops-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
-[![M8ven Score](https://m8ven.ai/badge/mcp/vivektmore-storeops-mcp-fdj7ex?v=ac73f83dd7f9afa738a8824634acbc45)](https://m8ven.ai/mcp/vivektmore-storeops-mcp-fdj7ex?s=readme)
 
 An MCP (Model Context Protocol) server that connects Claude, or any MCP client, to a store's database. Reads and writes are separate scopes, destructive actions need a preview and a confirmation, and every tool call that reaches the tool layer is audited.
 
