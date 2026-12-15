@@ -62,6 +62,28 @@ def test_lists_exactly_eight_tools(settings: Settings, engines: Engines) -> None
 
 
 @pytest.mark.usefixtures("seeded")
+def test_every_tool_declares_all_four_hints(settings: Settings, engines: Engines) -> None:
+    async def body(client: Client) -> dict[str, dict[str, bool | None]]:
+        hints = {}
+        for tool in (await client.list_tools()).tools:
+            a = tool.annotations
+            assert a is not None, tool.name
+            hints[tool.name] = {
+                "read_only": a.read_only_hint,
+                "destructive": a.destructive_hint,
+                "idempotent": a.idempotent_hint,
+                "open_world": a.open_world_hint,
+            }
+        return hints
+
+    hints = run_session(settings, engines, body)
+    assert all(isinstance(v, bool) for h in hints.values() for v in h.values())
+    read_only = {name for name, h in hints.items() if h["read_only"]}
+    assert read_only == {"find_customer", "get_customer", "get_order", "check_stock"}
+    assert {name for name, h in hints.items() if h["destructive"]} == {"confirm_action"}
+
+
+@pytest.mark.usefixtures("seeded")
 def test_find_customer_happy_path(settings: Settings, engines: Engines) -> None:
     async def body(client: Client) -> CallToolResult:
         return await client.call_tool("find_customer", {"query": "SHK-1042"})
