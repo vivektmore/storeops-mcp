@@ -166,6 +166,17 @@ The Container App scales to zero with at most one replica and runs Postgres as a
 - Clean up expired pending actions
 - A `revoke-key` command and unique key names
 
+## Production & engineering standards
+
+- **Privacy-safe logging & audit hygiene:** Structured logging ([`cli.py`](src/storeops/cli.py)) redacts URL query strings, `Authorization` headers, API keys, emails, and phone numbers before log emission, verified by unit tests ([`test_logging.py`](tests/unit/test_logging.py)), alongside email/phone masking in the append-only `audit_log` ([`audit.py`](src/storeops/audit.py)).
+- **Code-enforced safety boundaries:** Scoped `read`/`write` API keys, server-stored single-use confirmation tokens ([`confirm.py`](src/storeops/confirm.py)), pure business policy rules ([`policy.py`](src/storeops/policy.py)), and least-privilege Postgres roles ([`migrations/`](migrations/)) prevent models from silently mutating orders or rewriting audit records.
+- **Full-stack automated verification:** Every pull request runs `ruff`, `mypy --strict`, `pytest` (`>= 80%` branch coverage gate with Testcontainers Postgres), Docker Compose end-to-end tests ([`tests/e2e/`](tests/e2e/)), `gitleaks` secret scanning, and Terraform validation ([`ci.yml`](.github/workflows/ci.yml)).
+- **Reproducible, zero-secret Azure delivery:** Infrastructure is codified in [`infra/`](infra/) Terraform (scale-to-zero Azure Container Apps), `compose.yaml` publishes only on `127.0.0.1`, and [`deploy.yml`](.github/workflows/deploy.yml) authenticates via passwordless Azure OIDC, deploys immutable SHA-tagged images, and runs [`scripts/smoke.py`](scripts/smoke.py).
+
+## Adapting this for your team
+
+This MCP server is structured for rapid customization: wire your e-commerce, ERP, or order-management database behind the business modules, customize refund/cancellation rules in `policy.py`, swap API keys for OAuth 2.1 / Entra ID if exposing to web MCP clients, and deploy directly into your Azure subscription via `infra/`.
+
 ## Hire me
 
 Looking for an engineer to build or harden MCP servers and AI integrations?
