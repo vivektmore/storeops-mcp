@@ -1,10 +1,14 @@
 import sys
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from storeops.models import Scope
+
+# Values published in .env.example; production refuses to start with any of them.
+LOCAL_BOOTSTRAP_API_KEY = "sok_local_development_key_not_secret"
+LOCAL_DB_PASSWORDS = ("local-read-pw", "local-write-pw", "storeops:storeops@")
 
 
 class Settings(BaseSettings):
@@ -12,6 +16,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(extra="ignore")
 
+    app_env: Literal["local", "production"] = "local"
     transport: Literal["stdio", "http"] = "stdio"
     host: str = "127.0.0.1"
     port: int = 8000
@@ -43,6 +48,25 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
         return value
+
+    @model_validator(mode="after")
+    def _no_public_defaults_in_production(self) -> "Settings":
+        if self.app_env != "production":
+            return self
+        problems: list[str] = []
+        key = self.bootstrap_api_key.get_secret_value() if self.bootstrap_api_key else ""
+        if key == LOCAL_BOOTSTRAP_API_KEY:
+            problems.append("BOOTSTRAP_API_KEY still holds the value from .env.example")
+        for name, url in (
+            ("DATABASE_URL_READ", self.database_url_read),
+            ("DATABASE_URL_WRITE", self.database_url_write),
+            ("DATABASE_URL_ADMIN", self.database_url_admin),
+        ):
+            if url is not None and any(pw in url.get_secret_value() for pw in LOCAL_DB_PASSWORDS):
+                problems.append(f"{name} still uses a password from .env.example")
+        if problems:
+            raise ValueError("APP_ENV=production: " + "; ".join(problems))
+        return self
 
 
 def load_settings() -> Settings:
