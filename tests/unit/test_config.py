@@ -9,7 +9,14 @@ WRITE_URL = "postgresql+psycopg://w:secret-pw@localhost/db"
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("STDIO_SCOPES", "TRANSPORT", "DATABASE_URL_READ", "DATABASE_URL_WRITE"):
+    for name in (
+        "STDIO_SCOPES",
+        "TRANSPORT",
+        "DATABASE_URL_READ",
+        "DATABASE_URL_WRITE",
+        "APP_ENV",
+        "BOOTSTRAP_API_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -59,3 +66,27 @@ def test_invalid_log_level_is_rejected(
         load_settings()
     assert exc.value.code == 2
     assert "LOG_LEVEL" in capsys.readouterr().err
+
+
+def test_production_refuses_values_from_env_example(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv(
+        "DATABASE_URL_READ", "postgresql+psycopg://storeops_app_read:local-read-pw@localhost/db"
+    )
+    monkeypatch.setenv("DATABASE_URL_WRITE", WRITE_URL)
+    monkeypatch.setenv("BOOTSTRAP_API_KEY", "sok_local_development_key_not_secret")
+    with pytest.raises(SystemExit) as exc:
+        load_settings()
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "BOOTSTRAP_API_KEY" in err
+    assert "DATABASE_URL_READ" in err
+
+
+@pytest.mark.usefixtures("minimal_env")
+def test_production_starts_with_real_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("BOOTSTRAP_API_KEY", "k" * 40)
+    assert load_settings().app_env == "production"
