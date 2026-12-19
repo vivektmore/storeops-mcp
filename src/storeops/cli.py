@@ -3,7 +3,9 @@
 import argparse
 import json
 import logging
+import re
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 import uvicorn
@@ -17,6 +19,73 @@ from storeops.http import build_app
 from storeops.models import Scope
 from storeops.server import build_server
 
+_REDACTED = "[REDACTED]"
+_SENSITIVE_FIELD_KEYS = {
+    "api_key",
+    "authorization",
+    "body",
+    "email",
+    "password",
+    "phone",
+    "secret",
+    "token",
+}
+_QUERY_PATTERN = re.compile(r"(/[^\s\"'?#]*)\?[^\s\"'#]+")
+_AUTH_SCHEME_PATTERN = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
+_SENSITIVE_KV_PATTERN = re.compile(
+    r"(?i)\b(authorization|api[_-]?key|password|secret)(\s*[:=]\s*)"
+    r"(?!bearer\b|basic\b)[^\s,;\"']+"
+)
+_KEY_PATTERN = re.compile(r"\bsok_[A-Za-z0-9_-]+")
+_EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PHONE_PATTERN = re.compile(
+    r"(?<![\d.])"
+    r"(?:(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\d{3}[\s.-])\d{3}[\s.-]\d{4}"
+    r"|\+\d{1,3}(?:[\s-]\d{2,4}){2,4}"
+    r"|\b\d{3}-\d{4}\b)"
+    r"(?![\d.])"
+)
+
+
+def redact_text(text: str) -> str:
+    """Strip URL query strings and mask secrets, emails, and phone numbers."""
+    text = _QUERY_PATTERN.sub(r"\1", text)
+    text = _AUTH_SCHEME_PATTERN.sub(rf"\1 {_REDACTED}", text)
+    text = _SENSITIVE_KV_PATTERN.sub(rf"\1\2{_REDACTED}", text)
+    text = _KEY_PATTERN.sub("[REDACTED_KEY]", text)
+    text = _EMAIL_PATTERN.sub("[REDACTED_EMAIL]", text)
+    return _PHONE_PATTERN.sub("[REDACTED_PHONE]", text)
+
+
+def _redact_value(value: object) -> object:
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, Mapping):
+        return redact_fields(value)
+    if isinstance(value, list | tuple):
+        return [_redact_value(item) for item in value]
+    return value
+
+
+def redact_fields(fields: Mapping[object, object]) -> dict[str, object]:
+    """Recursively mask sensitive keys and PII/secret patterns in structured log fields."""
+    return {
+        str(key): (_REDACTED if str(key).lower() in _SENSITIVE_FIELD_KEYS else _redact_value(value))
+        for key, value in fields.items()
+    }
+
+
+class RedactingFilter(logging.Filter):
+    """Scrubs log messages and structured fields before handlers emit them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = redact_text(record.getMessage())
+        record.args = None
+        fields = record.__dict__.get("fields")
+        if isinstance(fields, Mapping):
+            record.__dict__["fields"] = redact_fields(fields)
+        return True
+
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
@@ -24,21 +93,26 @@ class JsonFormatter(logging.Formatter):
             "ts": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact_text(record.getMessage()),
         }
-        fields = getattr(record, "fields", None)
-        if isinstance(fields, dict):
-            line.update(fields)
+        fields = record.__dict__.get("fields")
+        if isinstance(fields, Mapping):
+            line.update(redact_fields(fields))
         if record.exc_info:
-            line["exception"] = self.formatException(record.exc_info)
+            line["exception"] = redact_text(self.formatException(record.exc_info))
         return json.dumps(line, default=str)
 
 
 def configure_logging(level: str) -> None:
     """JSON lines on stderr; stdout is reserved for the MCP protocol in stdio mode."""
     handler = logging.StreamHandler(sys.stderr)
+    handler.addFilter(RedactingFilter())
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=level.upper(), handlers=[handler], force=True)
+    for name in ("uvicorn.access", "uvicorn.error"):
+        uv_logger = logging.getLogger(name)
+        if not any(isinstance(f, RedactingFilter) for f in uv_logger.filters):
+            uv_logger.addFilter(RedactingFilter())
 
 
 def _parse_scopes(value: str) -> frozenset[Scope]:
