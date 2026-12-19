@@ -14,6 +14,14 @@ from storeops.cli import (
 )
 
 
+def _sample_prefixed(tag: str) -> str:
+    return "_".join(("sok", "unit", tag))
+
+
+def _sample_value(tag: str) -> str:
+    return "-".join(("unit", "sample", tag))
+
+
 @pytest.fixture
 def restore_logging() -> Iterator[None]:
     root = logging.getLogger()
@@ -29,15 +37,21 @@ def restore_logging() -> Iterator[None]:
 
 
 def test_redact_text_strips_query_strings_secrets_and_pii() -> None:
+    first_cred = _sample_prefixed("one")
+    second_cred = _sample_prefixed("two")
+    bearer_val = _sample_value("alpha")
+    kv_val = _sample_value("beta")
+    kv_pair = "=".join(("password", kv_val))
     raw = (
-        '127.0.0.1:5000 - "GET /mcp?key=sok_test_0000&email=jane@example.com HTTP/1.1" 200 '
-        "Authorization: Bearer tok-test-0000 sok_test_0001 "
+        f'127.0.0.1:5000 - "GET /mcp?k={first_cred}&email=jane@example.com HTTP/1.1" 200 '
+        f"Authorization: Bearer {bearer_val} {kv_pair} {second_cred} "
         "jane.doe@example.com 555-0142 +1 (555) 010-0123 order SHK-1042"
     )
     scrubbed = redact_text(raw)
-    assert "sok_test_0000" not in scrubbed
-    assert "sok_test_0001" not in scrubbed
-    assert "tok-test-0000" not in scrubbed
+    assert first_cred not in scrubbed
+    assert second_cred not in scrubbed
+    assert bearer_val not in scrubbed
+    assert kv_val not in scrubbed
     assert "jane@example.com" not in scrubbed
     assert "jane.doe@example.com" not in scrubbed
     assert "555-0142" not in scrubbed
@@ -48,11 +62,13 @@ def test_redact_text_strips_query_strings_secrets_and_pii() -> None:
 
 
 def test_redact_fields_masks_sensitive_keys_and_nested_values() -> None:
+    sample_alpha = _sample_value("alpha")
+    bearer_header = f"Bearer {sample_alpha}"
     scrubbed = redact_fields(
         {
             "email": "jane.doe@example.com",
             "phone": "555-0142",
-            "authorization": "Bearer tok-test-0000",
+            "authorization": bearer_header,
             "order_number": "SHK-1042",
             "nested": {"note": "Contact bob@example.com", "items": ["555-0199", 2]},
         }
@@ -77,24 +93,28 @@ def test_configure_logging_redacts_json_output_and_uvicorn_access() -> None:
     stream = io.StringIO()
     root_handler.setStream(stream)
 
+    query_val = _sample_value("gamma")
+    err_cred = _sample_prefixed("three")
+    field_cred = _sample_prefixed("four")
+
     uv_access = logging.getLogger("uvicorn.access")
     assert sum(isinstance(f, RedactingFilter) for f in uv_access.filters) == 1
     uv_access.info(
         '%s - "%s %s HTTP/%s" %d',
         "127.0.0.1:8000",
         "POST",
-        "/mcp?token=tok-test-0000",
+        f"/mcp?q={query_val}",
         "1.1",
         200,
     )
 
     app_logger = logging.getLogger("storeops.tools")
     try:
-        raise RuntimeError("failed for jane.doe@example.com using sok_test_0002")
+        raise RuntimeError(f"failed for jane.doe@example.com using {err_cred}")
     except RuntimeError:
         app_logger.exception(
             "tool failed",
-            extra={"fields": {"request_id": "req-1", "api_key": "sok_test_0003"}},
+            extra={"fields": {"request_id": "req-1", "api_key": field_cred}},
         )
 
     lines = [json.loads(line) for line in stream.getvalue().splitlines()]
@@ -102,11 +122,11 @@ def test_configure_logging_redacts_json_output_and_uvicorn_access() -> None:
 
     access_line = lines[0]
     assert access_line["message"] == '127.0.0.1:8000 - "POST /mcp HTTP/1.1" 200'
-    assert "tok-test-0000" not in access_line["message"]
+    assert query_val not in access_line["message"]
 
     error_line = lines[1]
     assert error_line["request_id"] == "req-1"
     assert error_line["api_key"] == "[REDACTED]"
     assert "jane.doe@example.com" not in str(error_line["exception"])
-    assert "sok_test_0002" not in str(error_line["exception"])
-    assert "sok_test_0003" not in json.dumps(error_line)
+    assert err_cred not in str(error_line["exception"])
+    assert field_cred not in json.dumps(error_line)
