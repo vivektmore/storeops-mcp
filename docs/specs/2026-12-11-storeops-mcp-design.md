@@ -1,4 +1,4 @@
-# Store Ops MCP: design
+# Swanvik Store Ops MCP: design
 
 - Date: 2026-12-11
 - Status: Accepted
