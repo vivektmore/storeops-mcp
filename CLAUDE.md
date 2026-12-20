@@ -1,4 +1,4 @@
-# Swanvik Store Ops: notes for AI coding agents
+# Swanvik Store Ops MCP: notes for AI coding agents
 
 An MCP server that gives AI assistants scoped, audited access to a store's customers, orders, returns and stock (8 tools, stdio and Streamable HTTP).
 Swanvik Home & Kitchen is a fictional store used as the reference business; all data is synthetic.

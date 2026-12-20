@@ -1,4 +1,4 @@
-# Swanvik Store Ops
+# Swanvik Store Ops MCP
 
 **Let AI assistants look up customers, track orders, process returns and cancel orders for an online store, safely.**
 
