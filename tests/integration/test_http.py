@@ -83,7 +83,7 @@ def keys(clean_db: None, admin_engine: Engine) -> dict[str, str]:
 def test_health_ok_without_auth(live: LiveServer) -> None:
     response = httpx2.get(f"{live.base_url}/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "automation": "on"}
 
 
 def test_health_503_when_db_down(settings: Settings) -> None:

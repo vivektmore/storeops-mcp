@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     return_window_days: int = Field(default=30, gt=0)
     confirm_token_ttl_seconds: int = Field(default=300, gt=0)
     rate_limit_per_minute: int = Field(default=60, gt=0)
+    # Kill switch: true makes every write tool refuse (reads keep working), without a redeploy.
+    automation_paused: bool = False
     max_page_size: int = Field(default=10, gt=0)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

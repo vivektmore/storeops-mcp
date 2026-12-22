@@ -130,6 +130,9 @@ async def _run_tool[T: BaseModel](
     engine = engines.read if scope is Scope.READ else engines.write
 
     def in_transaction() -> T:
+        if scope is Scope.WRITE and settings.automation_paused:
+            # Kill switch: audited as denied by the handler below; no write transaction opens.
+            raise PermissionDenied("changes are paused by the operator; nothing was changed")
         now = datetime.now(UTC)
         with Session(engine) as session, session.begin():
             result = work(session, principal, now)

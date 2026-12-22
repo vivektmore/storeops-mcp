@@ -146,6 +146,30 @@ def test_write_tool_denied_with_read_only_scope(
 
 
 @pytest.mark.usefixtures("seeded")
+def test_kill_switch_refuses_writes_but_keeps_reads(
+    settings: Settings, engines: Engines, admin_engine: Engine
+) -> None:
+    paused = settings.model_copy(update={"automation_paused": True})
+
+    async def body(client: Client) -> tuple[CallToolResult, CallToolResult]:
+        read = await client.call_tool("get_order", {"order_number": "SHK-1042"})
+        write = await client.call_tool(
+            "add_order_note",
+            {"order_number": "SHK-1042", "body": "hello", "idempotency_key": "key-12345678"},
+        )
+        return read, write
+
+    read, write = run_session(paused, engines, body)
+    assert not read.is_error
+    assert write.is_error
+    assert "paused" in error_text(write)
+    assert [r.outcome for r in audit_rows(admin_engine)] == [
+        AuditOutcome.OK,
+        AuditOutcome.DENIED,
+    ]
+
+
+@pytest.mark.usefixtures("seeded")
 def test_full_ticket_flow(settings: Settings, engines: Engines, admin_engine: Engine) -> None:
     async def body(client: Client) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         found = await client.call_tool("find_customer", {"query": "SHK-1042"})
