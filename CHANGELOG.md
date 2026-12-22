@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Documentation
+
+- Add a data retention note
+
+## [1.1.0] - 2026-12-22
+
 ### Added
 
 - Email the owner when the app fails (#35)
@@ -21,7 +27,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ### Documentation
 
-- Add jump links under the README video
+- Add jump links under the README video (#45)
 - Order README sections by build lifecycle (#44)
 - Merge the two production sections into one (#43)
 - Show code scanning, SBOM, security policy and kill switch in the readiness table (#38)
