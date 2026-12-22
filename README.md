@@ -181,6 +181,7 @@ This MCP server is structured for rapid customization: wire your e-commerce, ERP
 
 Looking for an engineer to build or harden MCP servers and AI integrations?
 
+- Upwork: [Hire me on Upwork](https://www.upwork.com/freelancers/~01415381fb8bfbf8bb)
 - LinkedIn: https://www.linkedin.com/in/vivektmore/
 - Email: vivektmore@gmail.com
 
