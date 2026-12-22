@@ -14,6 +14,8 @@ An MCP (Model Context Protocol) server that connects Claude, or any MCP client, 
 
 ▶ **[Watch the 2.5-minute walkthrough](https://youtu.be/snALk-nr5Ag)**: two support tickets handled end to end, then how it works, runs and deploys. The hosted server is private, so the recording stands in for a live link.
 
+**Jump to:** [Architecture](#architecture) · [Quick start](#quick-start) · [Production readiness](#production-readiness) · [Deploy](#deploy-to-azure) · [Hire me](#hire-me)
+
 ## What it does
 
 - **Eight tools for support work:** find and read customers, read orders with tracking and return eligibility, check stock, add order notes, and return or cancel an order.
