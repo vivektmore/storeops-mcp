@@ -183,6 +183,7 @@ The Container App scales to zero with at most one replica and runs Postgres as a
 - **Code-enforced safety boundaries:** Scoped `read`/`write` API keys, server-stored single-use confirmation tokens ([`confirm.py`](src/storeops/confirm.py)), pure business policy rules ([`policy.py`](src/storeops/policy.py)), and least-privilege Postgres roles ([`migrations/`](migrations/)) prevent models from silently mutating orders or rewriting audit records.
 - **Full-stack automated verification:** Every pull request runs `ruff`, `mypy --strict`, `pytest` (`>= 80%` branch coverage gate with Testcontainers Postgres), Docker Compose end-to-end tests ([`tests/e2e/`](tests/e2e/)), `gitleaks` secret scanning, and Terraform validation ([`ci.yml`](.github/workflows/ci.yml)).
 - **Reproducible, zero-secret Azure delivery:** Infrastructure is codified in [`infra/`](infra/) Terraform (scale-to-zero Azure Container Apps), `compose.yaml` publishes only on `127.0.0.1`, and [`deploy.yml`](.github/workflows/deploy.yml) authenticates via passwordless Azure OIDC, deploys immutable SHA-tagged images, and runs [`scripts/smoke.py`](scripts/smoke.py).
+- **Kill switch:** `AUTOMATION_PAUSED=true` makes every write tool refuse within a minute, without a redeploy, while reads keep working; each refusal is audited ([operations guide](docs/operations.md#pause-automation-kill-switch)).
 
 ## Adapting this for your team
 

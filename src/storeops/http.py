@@ -101,7 +101,7 @@ class ApiKeyMiddleware:
         return await anyio.to_thread.run_sync(verify)
 
 
-def _health(engines: Engines) -> Callable[[Request], Awaitable[Response]]:
+def _health(settings: Settings, engines: Engines) -> Callable[[Request], Awaitable[Response]]:
     def ping() -> None:
         with engines.read.connect() as conn:
             conn.execute(text("SELECT 1"))
@@ -114,7 +114,8 @@ def _health(engines: Engines) -> Callable[[Request], Awaitable[Response]]:
         ) as exc:  # any failure means "not ready"; log the class only, the URL is secret
             logger.warning("health check failed", extra={"fields": {"error": type(exc).__name__}})
             return JSONResponse({"status": "unavailable"}, status_code=503)
-        return JSONResponse({"status": "ok"})
+        automation = "paused" if settings.automation_paused else "on"
+        return JSONResponse({"status": "ok", "automation": automation})
 
     return health
 
@@ -122,7 +123,7 @@ def _health(engines: Engines) -> Callable[[Request], Awaitable[Response]]:
 def build_app(settings: Settings, engines: Engines) -> Starlette:
     """The MCP endpoint at /mcp behind API-key auth, and GET /health without auth."""
     app = build_server(settings, engines).streamable_http_app(host=settings.host)
-    app.add_route(HEALTH_PATH, _health(engines), methods=["GET"])
+    app.add_route(HEALTH_PATH, _health(settings, engines), methods=["GET"])
     app.add_middleware(
         ApiKeyMiddleware, engines=engines, limiter=RateLimiter(settings.rate_limit_per_minute)
     )
