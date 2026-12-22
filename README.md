@@ -24,6 +24,17 @@ An MCP (Model Context Protocol) server that connects Claude, or any MCP client, 
 
 Example ticket: *"Order SHK-1042 arrived with a cracked kettle, I want my money back."* The assistant finds the order, checks it is returnable, shows the refund preview, and applies it only after the agent confirms.
 
+## Production readiness
+
+| Quality | What's in place | Where to look |
+|---|---|---|
+| **Security** | Separate read and write keys; refunds and cancellations take a second, confirming call, enforced in code; an audit log the app cannot rewrite; CI scans for secrets and known vulnerabilities | [`confirm.py`](src/storeops/confirm.py), [`auth.py`](src/storeops/auth.py), [`ci.yml`](.github/workflows/ci.yml) |
+| **Resilience** | A repeated confirmation applies once; rules are checked again at confirmation; rate limiting; quick, clear failure when the database is down | [What breaks](#what-breaks-and-how-its-handled) |
+| **Observability** | JSON logs with latency and outcome of every tool call; an audit row that shares its request ID | [`audit.py`](src/storeops/audit.py), [`server.py`](src/storeops/server.py) |
+| **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Growing past it needs a managed Postgres and a shared rate limit | [ADR 0004](docs/adr/0004-azure-postgres-sidecar.md), [Next steps](#possible-next-steps) |
+| **Maintainability** | Strict types, about 92% branch coverage, end-to-end tests on every pull request, and a record of each major decision | [Numbers](#numbers), [Design decisions](#design-decisions) |
+| **Operational ownership** | A guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
+
 ## Architecture
 
 ```mermaid
