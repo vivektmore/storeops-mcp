@@ -185,6 +185,7 @@ The Container App scales to zero with at most one replica and runs Postgres as a
 - Managed Postgres, so data survives restarts and more than one replica is possible
 - Clean up expired pending actions
 - A `revoke-key` command and unique key names
+- **Data retention:** customer names, emails and phone numbers, orders, order notes and cancellation reasons stay in Postgres until deleted, and the audit log keeps every tool call (emails and phone numbers masked). Before real use, agree a retention period with the store (for example 90 days after an order closes, in line with GDPR or India's DPDP Act), add a scheduled purge, and decide how long the audit log is kept.
 
 ## Adapting this for your team
 
