@@ -6,7 +6,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ### Added
 
-- Add kill switch, CodeQL, SBOM, Terraform updates and security policy
+- Email the owner when the app fails (#35)
+- Add kill switch, CodeQL, SBOM, Terraform updates and security policy (#34)
 - Annotate all tools with MCP behaviour hints (#19)
 
 ### Changed
@@ -20,6 +21,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ### Documentation
 
+- Show code scanning, SBOM, security policy and kill switch in the readiness table
 - Add production readiness table and operations guide (#32)
 - Add Upwork link to the hire section (#33)
 - Say that a release waits for CI (#31)
