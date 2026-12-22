@@ -137,14 +137,15 @@ UPDATE api_keys SET revoked_at = now() WHERE name = 'reviewer';
 
 ## Numbers
 
-Measured on 2026-12-11.
+Measured on 2026-12-11; tests, coverage and the failure alert on 2026-12-22.
 
 | Metric | Value | How |
 |---|---|---|
-| Tests | 108 passing in the default run (unit, integration with Testcontainers, tool contract, stdio, HTTP); 2 end-to-end tests run in CI against the compose stack | `uv run pytest` |
-| Coverage | 91.9% branch coverage; CI fails under 80% | `uv run pytest` |
+| Tests | 121 passing in the default run (unit, integration with Testcontainers, tool contract, stdio, HTTP); 2 end-to-end tests run in CI against the compose stack | `uv run pytest` |
+| Coverage | 95.2%, branches included; CI fails under 80% | `uv run pytest` |
 | Tool latency | median 68 ms, p95 85 ms (30 sequential `get_order` calls over HTTP) | local Docker Desktop, single replica |
 | Image size | 337 MB | `docker image ls storeops-mcp:local` |
+| Failure alert | Fired about 5 minutes after a deliberate failure, and the email arrived | One tool call made to fail on the live Azure service ([how the alert works](docs/operations.md#alerts)) |
 
 ## Production readiness
 
@@ -154,7 +155,7 @@ Measured on 2026-12-11.
 | **Resilience** | A repeated confirmation applies once; rules are checked again at confirmation; rate limiting; quick, clear failure when the database is down | [What breaks](#what-breaks-and-how-its-handled) |
 | **Observability** | JSON logs with latency and outcome of every tool call; an audit row that shares its request ID | [`audit.py`](src/storeops/audit.py), [`server.py`](src/storeops/server.py) |
 | **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Growing past it needs a managed Postgres and a shared rate limit | [ADR 0004](docs/adr/0004-azure-postgres-sidecar.md), [Next steps](#possible-next-steps) |
-| **Maintainability** | Strict types, about 92% branch coverage, end-to-end tests on every pull request, and a record of each major decision | [Numbers](#numbers), [Design decisions](#design-decisions) |
+| **Maintainability** | Strict types, about 95% test coverage, end-to-end tests on every pull request, and a record of each major decision | [Numbers](#numbers), [Design decisions](#design-decisions) |
 | **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [Kill switch](docs/operations.md#pause-automation-kill-switch), [`deploy.yml`](.github/workflows/deploy.yml) |
 
 Also in place:
