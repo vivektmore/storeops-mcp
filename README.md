@@ -33,7 +33,14 @@ Example ticket: *"Order SHK-1042 arrived with a cracked kettle, I want my money 
 | **Observability** | JSON logs with latency and outcome of every tool call; an audit row that shares its request ID | [`audit.py`](src/storeops/audit.py), [`server.py`](src/storeops/server.py) |
 | **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Growing past it needs a managed Postgres and a shared rate limit | [ADR 0004](docs/adr/0004-azure-postgres-sidecar.md), [Next steps](#possible-next-steps) |
 | **Maintainability** | Strict types, about 92% branch coverage, end-to-end tests on every pull request, and a record of each major decision | [Numbers](#numbers), [Design decisions](#design-decisions) |
-| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
+| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [Kill switch](docs/operations.md#pause-automation-kill-switch), [`deploy.yml`](.github/workflows/deploy.yml) |
+
+Also in place:
+
+- **Log redaction:** query strings, auth headers, API keys, emails and phone numbers are removed before a log line is written, and the audit log masks emails and phone numbers ([`test_logging.py`](tests/unit/test_logging.py), [`audit.py`](src/storeops/audit.py)).
+- **Rules in code:** confirmation tokens are stored on the server and work once, store policy is plain code ([`policy.py`](src/storeops/policy.py)), and each database role has only the rights it needs ([`migrations/`](migrations/)).
+- **CI on every pull request:** ruff, `mypy --strict`, pytest with an 80% branch coverage floor on real Postgres, end-to-end tests on Docker Compose ([`tests/e2e/`](tests/e2e/)), gitleaks, pip-audit, a banned-word check, a Trivy image scan and Terraform checks ([`ci.yml`](.github/workflows/ci.yml)).
+- **Keyless Azure delivery:** local ports bind to `127.0.0.1`; deploys sign in with Azure OIDC, ship images tagged by commit and run a smoke test ([`infra/`](infra/), [`deploy.yml`](.github/workflows/deploy.yml), [`smoke.py`](scripts/smoke.py)).
 
 ## Architecture
 
@@ -176,14 +183,6 @@ The Container App scales to zero with at most one replica and runs Postgres as a
 - Managed Postgres, so data survives restarts and more than one replica is possible
 - Clean up expired pending actions
 - A `revoke-key` command and unique key names
-
-## Production & engineering standards
-
-- **Privacy-safe logging & audit hygiene:** Structured logging ([`cli.py`](src/storeops/cli.py)) redacts URL query strings, `Authorization` headers, API keys, emails, and phone numbers before log emission, verified by unit tests ([`test_logging.py`](tests/unit/test_logging.py)), alongside email/phone masking in the append-only `audit_log` ([`audit.py`](src/storeops/audit.py)).
-- **Code-enforced safety boundaries:** Scoped `read`/`write` API keys, server-stored single-use confirmation tokens ([`confirm.py`](src/storeops/confirm.py)), pure business policy rules ([`policy.py`](src/storeops/policy.py)), and least-privilege Postgres roles ([`migrations/`](migrations/)) prevent models from silently mutating orders or rewriting audit records.
-- **Full-stack automated verification:** Every pull request runs `ruff`, `mypy --strict`, `pytest` (`>= 80%` branch coverage gate with Testcontainers Postgres), Docker Compose end-to-end tests ([`tests/e2e/`](tests/e2e/)), `gitleaks` secret scanning, and Terraform validation ([`ci.yml`](.github/workflows/ci.yml)).
-- **Reproducible, zero-secret Azure delivery:** Infrastructure is codified in [`infra/`](infra/) Terraform (scale-to-zero Azure Container Apps), `compose.yaml` publishes only on `127.0.0.1`, and [`deploy.yml`](.github/workflows/deploy.yml) authenticates via passwordless Azure OIDC, deploys immutable SHA-tagged images, and runs [`scripts/smoke.py`](scripts/smoke.py).
-- **Kill switch:** `AUTOMATION_PAUSED=true` makes every write tool refuse within a minute, without a redeploy, while reads keep working; each refusal is audited ([operations guide](docs/operations.md#pause-automation-kill-switch)).
 
 ## Adapting this for your team
 
