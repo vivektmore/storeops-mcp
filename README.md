@@ -14,6 +14,8 @@ An MCP (Model Context Protocol) server that connects Claude, or any MCP client, 
 
 ▶ **[Watch the 2.5-minute walkthrough](https://youtu.be/snALk-nr5Ag)**: two support tickets handled end to end, then how it works, runs and deploys. The hosted server is private, so the recording stands in for a live link.
 
+**Jump to:** [Architecture](#architecture) · [Quick start](#quick-start) · [Production readiness](#production-readiness) · [Deploy](#deploy-to-azure) · [Hire me](#hire-me)
+
 ## What it does
 
 - **Eight tools for support work:** find and read customers, read orders with tracking and return eligibility, check stock, add order notes, and return or cancel an order.
@@ -23,17 +25,6 @@ An MCP (Model Context Protocol) server that connects Claude, or any MCP client, 
 - **Audit trail:** every tool call that reaches the server's tool layer is written to an append-only `audit_log` (allowed, previewed, denied or failed) with the actor, tool and masked arguments.
 
 Example ticket: *"Order SHK-1042 arrived with a cracked kettle, I want my money back."* The assistant finds the order, checks it is returnable, shows the refund preview, and applies it only after the agent confirms.
-
-## Production readiness
-
-| Quality | What's in place | Where to look |
-|---|---|---|
-| **Security** | Separate read and write keys; refunds and cancellations take a second, confirming call, enforced in code; an audit log the app cannot rewrite; CI scans for secrets and known vulnerabilities | [`confirm.py`](src/storeops/confirm.py), [`auth.py`](src/storeops/auth.py), [`ci.yml`](.github/workflows/ci.yml) |
-| **Resilience** | A repeated confirmation applies once; rules are checked again at confirmation; rate limiting; quick, clear failure when the database is down | [What breaks](#what-breaks-and-how-its-handled) |
-| **Observability** | JSON logs with latency and outcome of every tool call; an audit row that shares its request ID | [`audit.py`](src/storeops/audit.py), [`server.py`](src/storeops/server.py) |
-| **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Growing past it needs a managed Postgres and a shared rate limit | [ADR 0004](docs/adr/0004-azure-postgres-sidecar.md), [Next steps](#possible-next-steps) |
-| **Maintainability** | Strict types, about 92% branch coverage, end-to-end tests on every pull request, and a record of each major decision | [Numbers](#numbers), [Design decisions](#design-decisions) |
-| **Operational ownership** | A guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; budget alerts | [Operating the service](docs/operations.md), [`deploy.yml`](.github/workflows/deploy.yml) |
 
 ## Architecture
 
@@ -63,6 +54,31 @@ stdio has one local user, so identity and scopes come from configuration. HTTP r
 | write | `create_return` | Preview a return: refund, items, restock yes or no, confirmation token |
 | write | `cancel_order` | Preview a cancellation of a `placed` order |
 | write | `confirm_action` | Execute a previewed return or cancellation |
+
+## Tech stack
+
+Python 3.12, uv, the official MCP Python SDK, Starlette and uvicorn for HTTP, Postgres 16, SQLAlchemy 2 and Alembic, pydantic-settings, pytest with Testcontainers, ruff and mypy (strict), Docker Compose, GitHub Actions, Terraform and Azure Container Apps.
+
+## Design decisions
+
+- [0001 stdio and HTTP with API keys](docs/adr/0001-transports-and-api-keys.md): local use needs no auth, hosted use needs a key; OAuth 2.1 is the next step.
+- [0002 Two-step confirmation](docs/adr/0002-two-step-confirmation-tokens.md): server-stored, single-use tokens so a model cannot change or repeat a destructive action.
+- [0003 Postgres for everything](docs/adr/0003-postgres-for-everything.md): data, tokens, audit log and keys in one database, one transaction per call.
+- [0004 Postgres sidecar on Azure](docs/adr/0004-azure-postgres-sidecar.md): near-zero idle cost, in exchange for data that resets and one replica.
+- [0005 Least-privilege database roles](docs/adr/0005-least-privilege-db-roles.md): read and write roles, and an audit log the application cannot rewrite.
+
+## Project structure
+
+```
+src/storeops/   server.py (tools and tool edge), http.py (auth, rate limit, /health), cli.py,
+                policy.py (pure rules), customers.py, orders.py, returns.py, notes.py,
+                confirm.py, audit.py, auth.py, bootstrap.py, seed.py, db.py, models.py, config.py
+migrations/     Alembic schema and role grants
+tests/          unit, integration, e2e
+infra/          Terraform for Azure Container Apps
+docs/adr/       decision records
+.github/        CI and deploy workflows
+```
 
 ## Quick start
 
@@ -121,39 +137,33 @@ UPDATE api_keys SET revoked_at = now() WHERE name = 'reviewer';
 
 ## Numbers
 
-Measured on 2026-12-11.
+Measured on 2026-12-11; tests, coverage and the failure alert on 2026-12-22.
 
 | Metric | Value | How |
 |---|---|---|
-| Tests | 108 passing in the default run (unit, integration with Testcontainers, tool contract, stdio, HTTP); 2 end-to-end tests run in CI against the compose stack | `uv run pytest` |
-| Coverage | 91.9% branch coverage; CI fails under 80% | `uv run pytest` |
+| Tests | 121 passing in the default run (unit, integration with Testcontainers, tool contract, stdio, HTTP); 2 end-to-end tests run in CI against the compose stack | `uv run pytest` |
+| Coverage | 95.2%, branches included; CI fails under 80% | `uv run pytest` |
 | Tool latency | median 68 ms, p95 85 ms (30 sequential `get_order` calls over HTTP) | local Docker Desktop, single replica |
 | Image size | 337 MB | `docker image ls storeops-mcp:local` |
+| Failure alert | Fired about 5 minutes after a deliberate failure, and the email arrived | One tool call made to fail on the live Azure service ([how the alert works](docs/operations.md#alerts)) |
 
-## Tech stack
+## Production readiness
 
-Python 3.12, uv, the official MCP Python SDK, Starlette and uvicorn for HTTP, Postgres 16, SQLAlchemy 2 and Alembic, pydantic-settings, pytest with Testcontainers, ruff and mypy (strict), Docker Compose, GitHub Actions, Terraform and Azure Container Apps.
+| Quality | What's in place | Where to look |
+|---|---|---|
+| **Security** | Separate read and write keys; refunds and cancellations take a second, confirming call, enforced in code; an audit log the app cannot rewrite; CI scans for secrets, known vulnerabilities and code issues (CodeQL) and lists every dependency (SBOM); a [security policy](SECURITY.md) explains how to report a problem | [`confirm.py`](src/storeops/confirm.py), [`auth.py`](src/storeops/auth.py), [`ci.yml`](.github/workflows/ci.yml) |
+| **Resilience** | A repeated confirmation applies once; rules are checked again at confirmation; rate limiting; quick, clear failure when the database is down | [What breaks](#what-breaks-and-how-its-handled) |
+| **Observability** | JSON logs with latency and outcome of every tool call; an audit row that shares its request ID | [`audit.py`](src/storeops/audit.py), [`server.py`](src/storeops/server.py) |
+| **Scalability** | Scales to zero when idle and up to **one replica**, by design: the database runs beside the app and is temporary. Growing past it needs a managed Postgres and a shared rate limit | [ADR 0004](docs/adr/0004-azure-postgres-sidecar.md), [Next steps](#possible-next-steps) |
+| **Maintainability** | Strict types, about 95% test coverage, end-to-end tests on every pull request, and a record of each major decision | [Numbers](#numbers), [Design decisions](#design-decisions) |
+| **Operational ownership** | A kill switch pauses the automation without a redeploy; a guide for health checks, logs, common faults, rollback and key changes; releases wait for CI; failure and budget alerts | [Operating the service](docs/operations.md), [Kill switch](docs/operations.md#pause-automation-kill-switch), [`deploy.yml`](.github/workflows/deploy.yml) |
 
-## Project structure
+Also in place:
 
-```
-src/storeops/   server.py (tools and tool edge), http.py (auth, rate limit, /health), cli.py,
-                policy.py (pure rules), customers.py, orders.py, returns.py, notes.py,
-                confirm.py, audit.py, auth.py, bootstrap.py, seed.py, db.py, models.py, config.py
-migrations/     Alembic schema and role grants
-tests/          unit, integration, e2e
-infra/          Terraform for Azure Container Apps
-docs/adr/       decision records
-.github/        CI and deploy workflows
-```
-
-## Design decisions
-
-- [0001 stdio and HTTP with API keys](docs/adr/0001-transports-and-api-keys.md): local use needs no auth, hosted use needs a key; OAuth 2.1 is the next step.
-- [0002 Two-step confirmation](docs/adr/0002-two-step-confirmation-tokens.md): server-stored, single-use tokens so a model cannot change or repeat a destructive action.
-- [0003 Postgres for everything](docs/adr/0003-postgres-for-everything.md): data, tokens, audit log and keys in one database, one transaction per call.
-- [0004 Postgres sidecar on Azure](docs/adr/0004-azure-postgres-sidecar.md): near-zero idle cost, in exchange for data that resets and one replica.
-- [0005 Least-privilege database roles](docs/adr/0005-least-privilege-db-roles.md): read and write roles, and an audit log the application cannot rewrite.
+- **Log redaction:** query strings, auth headers, API keys, emails and phone numbers are removed before a log line is written, and the audit log masks emails and phone numbers ([`test_logging.py`](tests/unit/test_logging.py), [`audit.py`](src/storeops/audit.py)).
+- **Rules in code:** confirmation tokens are stored on the server and work once, store policy is plain code ([`policy.py`](src/storeops/policy.py)), and each database role has only the rights it needs ([`migrations/`](migrations/)).
+- **CI on every pull request:** ruff, `mypy --strict`, pytest with an 80% branch coverage floor on real Postgres, end-to-end tests on Docker Compose ([`tests/e2e/`](tests/e2e/)), gitleaks, pip-audit, a banned-word check, a Trivy image scan and Terraform checks ([`ci.yml`](.github/workflows/ci.yml)).
+- **Keyless Azure delivery:** local ports bind to `127.0.0.1`; deploys sign in with Azure OIDC, ship images tagged by commit and run a smoke test ([`infra/`](infra/), [`deploy.yml`](.github/workflows/deploy.yml), [`smoke.py`](scripts/smoke.py)).
 
 ## Deploy to Azure
 
@@ -176,14 +186,7 @@ The Container App scales to zero with at most one replica and runs Postgres as a
 - Managed Postgres, so data survives restarts and more than one replica is possible
 - Clean up expired pending actions
 - A `revoke-key` command and unique key names
-
-## Production & engineering standards
-
-- **Privacy-safe logging & audit hygiene:** Structured logging ([`cli.py`](src/storeops/cli.py)) redacts URL query strings, `Authorization` headers, API keys, emails, and phone numbers before log emission, verified by unit tests ([`test_logging.py`](tests/unit/test_logging.py)), alongside email/phone masking in the append-only `audit_log` ([`audit.py`](src/storeops/audit.py)).
-- **Code-enforced safety boundaries:** Scoped `read`/`write` API keys, server-stored single-use confirmation tokens ([`confirm.py`](src/storeops/confirm.py)), pure business policy rules ([`policy.py`](src/storeops/policy.py)), and least-privilege Postgres roles ([`migrations/`](migrations/)) prevent models from silently mutating orders or rewriting audit records.
-- **Full-stack automated verification:** Every pull request runs `ruff`, `mypy --strict`, `pytest` (`>= 80%` branch coverage gate with Testcontainers Postgres), Docker Compose end-to-end tests ([`tests/e2e/`](tests/e2e/)), `gitleaks` secret scanning, and Terraform validation ([`ci.yml`](.github/workflows/ci.yml)).
-- **Reproducible, zero-secret Azure delivery:** Infrastructure is codified in [`infra/`](infra/) Terraform (scale-to-zero Azure Container Apps), `compose.yaml` publishes only on `127.0.0.1`, and [`deploy.yml`](.github/workflows/deploy.yml) authenticates via passwordless Azure OIDC, deploys immutable SHA-tagged images, and runs [`scripts/smoke.py`](scripts/smoke.py).
-- **Kill switch:** `AUTOMATION_PAUSED=true` makes every write tool refuse within a minute, without a redeploy, while reads keep working; each refusal is audited ([operations guide](docs/operations.md#pause-automation-kill-switch)).
+- **Data retention:** customer names, emails and phone numbers, orders, order notes and cancellation reasons stay in Postgres until deleted, and the audit log keeps every tool call (emails and phone numbers masked). Before real use, agree a retention period with the store (for example 90 days after an order closes, in line with GDPR or India's DPDP Act), add a scheduled purge, and decide how long the audit log is kept.
 
 ## Adapting this for your team
 

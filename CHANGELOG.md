@@ -4,9 +4,16 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Documentation
+
+- Add a data retention note
+
+## [1.1.0] - 2026-12-22
+
 ### Added
 
-- Add kill switch, CodeQL, SBOM, Terraform updates and security policy
+- Email the owner when the app fails (#35)
+- Add kill switch, CodeQL, SBOM, Terraform updates and security policy (#34)
 - Annotate all tools with MCP behaviour hints (#19)
 
 ### Changed
@@ -20,6 +27,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ### Documentation
 
+- Add jump links under the README video (#45)
+- Order README sections by build lifecycle (#44)
+- Merge the two production sections into one (#43)
+- Show code scanning, SBOM, security policy and kill switch in the readiness table (#38)
 - Add production readiness table and operations guide (#32)
 - Add Upwork link to the hire section (#33)
 - Say that a release waits for CI (#31)
